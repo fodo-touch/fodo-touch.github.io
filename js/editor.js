@@ -9,7 +9,10 @@ import { pruneCache } from './paint.js';
 import { editSelection, paintBlocker } from './operations.js';
 import { attachGestures } from './gestures.js';
 import { addLayer, allLayers, createDocument, createEmptyLayer, createImageLayer, createFillLayer, getActive, isProtected, removeLayer } from './layers.js';
-import { decodeImage, isSupported } from './import.js';
+import { decodeImage, inspectImage, isSupported } from './import.js';
+import { workingSide, needsOptimization, reportFrame } from './perf.js';
+import { importLargeDialog } from './import-dialog.js';
+import { withOriginal } from './source.js';
 import { isPsdFile, psdToDocument, psdNotes } from './import-psd.js';
 import { isPdfFile, importPdf } from './import-pdf.js';
 import { toast, setupTabs } from './ui.js';
@@ -20,15 +23,18 @@ import { createAdjustPanel } from './adjustments.js';
 import { pruneAdjusted } from './process.js';
 import { saveSettings } from './storage.js';
 import { fontEvents } from './fonts.js';
+import { createColorBar } from './colorbar.js';
 
 export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, onBackup }) {
   const store = new Store();
   const view = new CanvasView($('#view'), store);
+  view.settings = settings;
   const colorInput = $('#color');
   const ui = { toast };
   let tool = TOOLS[0];
 
   const setColor = (color) => { colorInput.value = color; paintOptions(); };
+  const colorBar = createColorBar({ store, ui });
 
   const panels = [
     createLayersPanel({ store, ui, addImages: pickFiles }),
@@ -84,6 +90,7 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
     bar.replaceChildren(...nodes);
     bar.hidden = !nodes.length;
     bar.scrollLeft = scroll;
+    colorBar.render(tool);
     syncHistoryButtons();
   }
 
@@ -111,7 +118,7 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
 
   /* ---------- Sinkronisasi tampilan ---------- */
   const nameInput = $('#project-name');
-  store.on('preview', () => view.requestRender());
+  store.on('preview', () => { view.bump(); view.requestRender(); colorBar.sync(); });
   let size = '';
   store.on('change', () => {
     const doc = store.state;
@@ -133,10 +140,12 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
   });
   view.on('zoom', (z) => { $('#zoom-label').textContent = `${Math.round(z * 100)}%`; });
   nameInput.addEventListener('change', () => {
-    store.name = nameInput.value.trim() || 'Tanpa judul';
+    store.rename(nameInput.value.trim() || 'Tanpa judul');
     nameInput.value = store.name;
     onStatus();
   });
+  // nama diganti dari tempat lain (mis. manajer proyek)
+  store.on('meta', () => { nameInput.value = store.name; onStatus(); });
 
   $('#save').addEventListener('click', onSave);
   $('#export').addEventListener('click', onExport);
@@ -203,14 +212,29 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
   async function decodeAll(files) {
     const images = [];
     let failed = 0;
+    let side = workingSide(settings);
+    let asked = false;
     for (const file of files) {
       if (!isSupported(file)) { failed++; continue; }
-      try { images.push(await decodeImage(file, settings.maxImageSide)); }
-      catch { failed++; }
+      try {
+        // dialog hanya untuk gambar yang benar-benar melewati batas; gambar kecil diimpor tanpa gangguan
+        if (!asked && settings.importPrompt !== 'never') {
+          const info = await inspectImage(file);
+          if (info && needsOptimization(info.width, info.height, settings)) {
+            asked = true;
+            const left = files.filter((f) => f !== file && isSupported(f)).length;
+            const choice = await importLargeDialog(info, settings, left);
+            if (!choice) return [];
+            side = choice.side;
+            if (choice.remember) { settings.importPrompt = 'never'; saveSettings(settings); }
+          }
+        }
+        images.push(await decodeImage(file, { side }));
+      } catch { failed++; }
     }
     const resized = images.find((i) => i.resized);
     if (failed) toast(`${failed} file dilewati. Gunakan JPG, PNG, WebP, PSD, atau PDF yang tidak rusak.`);
-    else if (resized) toast(`Gambar ${resized.original} diperkecil agar ringan di memori`);
+    else if (resized) toast(`Gambar ${resized.original} dioptimalkan untuk editing. File asli tetap dipakai saat ekspor.`);
     return images;
   }
 
@@ -255,7 +279,7 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
       const pdf = files.find(isPdfFile);
       if (pdf) {
         try {
-          const result = await importPdf(pdf, settings.maxImageSide);
+          const result = await importPdf(pdf, workingSide(settings));
           if (!result) return false;
           const state = addLayer(createDocument(result.bitmap.width, result.bitmap.height), createImageLayer({ width: result.bitmap.width, height: result.bitmap.height }, result.bitmap, result.name));
           open(result.name, state, 'Buka PDF');
@@ -266,7 +290,7 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
       if (!images.length) return false;
       const first = images[0];
       let state = createDocument(first.bitmap.width, first.bitmap.height);
-      for (const image of images) state = addLayer(state, createImageLayer(state, image.bitmap, image.name));
+      for (const image of images) state = addLayer(state, withOriginal(createImageLayer(state, image.bitmap, image.name), image));
       open(first.name, state, 'Buka gambar');
       return true;
     },
@@ -277,7 +301,7 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
       let pdfCount = 0;
       for (const pdf of pdfs) {
         try {
-          const result = await importPdf(pdf, settings.maxImageSide);
+          const result = await importPdf(pdf, workingSide(settings));
           if (result) { added = addLayer(added, createImageLayer(added, result.bitmap, result.name)); pdfCount++; }
         } catch (error) { toast(error.message || 'PDF tidak bisa dibuka'); }
       }
@@ -287,7 +311,7 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
       const images = await decodeAll(files);
       if (!images.length) return;
       let state = store.state;
-      for (const image of images) state = addLayer(state, createImageLayer(state, image.bitmap, image.name));
+      for (const image of images) state = addLayer(state, withOriginal(createImageLayer(state, image.bitmap, image.name), image));
       store.commit(images.length > 1 ? `Tambah ${images.length} gambar` : 'Tambah gambar', state);
     },
   };

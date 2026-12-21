@@ -31,7 +31,7 @@
       <button id="resume" class="resume" hidden></button>
       <div id="drafts" class="drafts"></div>
       <section>
-        <h2>Proyek Terakhir</h2>
+        <h2>Proyek Terakhir <button type="button" class="btn small section-link" data-action="storage">Kelola penyimpanan</button></h2>
         <div id="recent" class="recent"></div>
         <p id="recent-note" class="empty-state">Memuat…</p>
       </section>
@@ -63,7 +63,8 @@
 
     <nav id="toolbar" class="toolbar" aria-label="Alat">
       <div id="tools" class="tools"></div>
-      <input id="color" class="color-swatch" type="color" value="#ff6b4a" aria-label="Warna aktif">
+      <div id="layer-colors" class="layer-colors" role="group" aria-label="Warna layer aktif" hidden></div>
+      <input id="color" class="color-swatch" type="color" value="#ff6b4a" aria-label="Warna alat" title="Warna alat (Kuas, Shape/Teks baru, Gradient, Isi seleksi)">
     </nav>
 
     <section id="workspace" class="workspace">

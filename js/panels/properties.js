@@ -8,6 +8,7 @@ import { flipDocument, resizeCanvas, resizeImage, rotateDocument } from '../doco
 import { editTextDialog } from '../tools/text.js';
 import { customFonts, fontEvents } from '../fonts.js';
 import { openFontManager } from '../fontdialog.js';
+import { bindLayerColor, colorSlots, slotValue } from '../layercolor.js';
 
 const MAX_DOC = 4096;
 
@@ -30,12 +31,13 @@ export function createPropertiesPanel({ store, startPerspective, backup }) {
     ...rasterizeLayer(layer), text: undefined, shape: undefined, color: undefined, fill: undefined, stroke: undefined,
   });
 
-  function colorField(label, value, disabled, patchOf, id, historyLabel) {
-    return el('label', { class: 'field' }, label, el('input', {
-      type: 'color', value, disabled, 'data-prop': label,
-      oninput: (e) => store.preview(updateLayer(store.state, id, patchOf(e.target.value))),
-      onchange: () => store.commit(historyLabel, store.state),
-    }));
+  /** Warna layer lewat jalur terpadu yang sama dengan toolbar (layercolor.js): satu sumber state, satu langkah Undo. */
+  function colorField(label, layer, key, disabled) {
+    const slot = colorSlots(layer).find((s) => s.key === key);
+    const input = el('input', { type: 'color', value: slotValue(layer, slot), disabled, 'data-prop': label });
+    // di Properti, isi/garis dinyalakan-dimatikan lewat tombol Isi/Garis tepi, jadi tanpa tombol "Tanpa warna"
+    bindLayerColor(input, { store, id: layer.id, slot: { ...slot, nullable: false }, ui: { toast } });
+    return el('label', { class: 'field' }, label, input);
   }
 
   function choiceField(label, list, value, disabled, apply) {
@@ -72,7 +74,7 @@ export function createPropertiesPanel({ store, startPerspective, backup }) {
       el('div', { class: 'row' },
         choiceField('Rata', [['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan']], layer.align, off, (align) => update({ align })),
         numberField('Jarak huruf', layer.letterSpacing, off, (letterSpacing) => update({ letterSpacing }), -20, 200)),
-      colorField('Warna teks', layer.color, off, (color) => ({ color }), layer.id, 'Warna teks'),
+      colorField('Warna teks', layer, 'color', off),
       el('button', { type: 'button', class: 'btn small field', 'data-action-fonts': '', onclick: () => openFontManager() }, 'Tambah font dari perangkat…'),
       el('p', { class: 'note' }, 'Opacity teks diatur di tab Layer. Font tambahan tersimpan di browser ini; di perangkat lain teks memakai font cadangan.'),
     ];
@@ -85,8 +87,8 @@ export function createPropertiesPanel({ store, startPerspective, backup }) {
         toggle('Isi', !!layer.fill, off, () => set('Isi shape', { fill: layer.fill ? null : '#ff6b4a' })),
         toggle('Garis tepi', !!layer.stroke, off, () => set('Garis shape', { stroke: layer.stroke ? null : '#ffffff' }))),
       el('div', { class: 'row' },
-        !line && layer.fill && colorField('Warna isi', layer.fill, off, (fill) => ({ fill }), layer.id, 'Warna shape'),
-        layer.stroke && colorField('Warna garis', layer.stroke, off, (stroke) => ({ stroke }), layer.id, 'Warna garis'),
+        !line && layer.fill && colorField('Warna isi', layer, 'fill', off),
+        layer.stroke && colorField('Warna garis', layer, 'stroke', off),
         layer.stroke && numberField('Tebal', layer.strokeWidth, off, (strokeWidth) => set('Tebal garis', { strokeWidth }), 1, 500)),
       layer.shape === 'polygon' && numberField('Jumlah sisi', layer.sides, off, (sides) => set('Sisi poligon', { sides: Math.round(sides) }), 3, 12),
       el('p', { class: 'note' }, 'Opacity shape diatur di tab Layer.'),
@@ -214,11 +216,7 @@ export function createPropertiesPanel({ store, startPerspective, backup }) {
     if (layer.type === 'text') parts.push(...textControls(layer, off, set));
     if (layer.type === 'shape') parts.push(...shapeControls(layer, off, set));
     if (layer.type === 'fill') {
-      parts.push(el('label', { class: 'field' }, 'Warna isi', el('input', {
-        type: 'color', value: layer.color, disabled: off,
-        oninput: (e) => store.preview(updateLayer(store.state, layer.id, { color: e.target.value })),
-        onchange: () => store.commit('Ubah warna', store.state),
-      })));
+      parts.push(colorField('Warna isi', layer, 'color', off));
     }
     if (layer.type !== 'group' && layer.type !== 'empty') parts.push(...effectControls(layer, off));
     root.replaceChildren(...parts.filter(Boolean), ...documentControls());

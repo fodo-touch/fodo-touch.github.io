@@ -7,9 +7,11 @@ import { el, clamp } from './utils.js';
 import { buildPdf } from './export-pdf.js';
 import { buildSvg } from './export-svg.js';
 import { buildPsd } from './export-psd.js';
+import { renderDocumentHiRes, originalOutputWidth } from './export-hires.js';
+import { maxExportPixels } from './perf.js';
+import { exportLocationControl } from './storage-ui.js';
 
-const MAX_SIDE = 8192;
-const MAX_AREA = 4096 * 4096;
+const MAX_SIDE = 12000;
 export const FORMATS = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
 /** background null = transparan. Latar ditaruh di belakang agar blending tidak berubah. */
@@ -40,7 +42,13 @@ export function encodeImage(canvas, format, quality) {
 const sizeText = (bytes) => (bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 const safeName = (name) => name.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 80) || 'fodo-touch';
 
-export async function exportDialog(state, name) {
+export async function exportDialog(state, name, settings = {}) {
+  const maxArea = maxExportPixels(settings);
+  const fullWidth = originalOutputWidth(state);
+  // melebihi batas memori perangkat: tawarkan lebar maksimum yang aman, bukan angka yang pasti ditolak
+  const safeWidth = Math.floor(Math.sqrt(maxArea * (state.width / state.height)));
+  const originalWidth = fullWidth && Math.min(fullWidth, safeWidth);
+  const clamped = !!fullWidth && fullWidth > safeWidth;
   const format = el('select', { 'data-export': 'format' },
     el('option', { value: 'png' }, 'PNG (tanpa kehilangan kualitas)'),
     el('option', { value: 'jpg' }, 'JPG (ukuran kecil)'),
@@ -57,13 +65,16 @@ export async function exportDialog(state, name) {
   const width = dimension('width', state.width);
   const height = dimension('height', state.height);
   const scale = el('select', { 'data-export': 'scale' },
-    ...[['0.25', '25%'], ['0.5', '50%'], ['1', '100% (asli)'], ['2', '200%'], ['custom', 'Kustom']]
+    ...[['0.25', '25%'], ['0.5', '50%'], ['1', '100% (ukuran dokumen)'],
+      originalWidth && originalWidth > state.width && ['original', clamped ? `Maksimum perangkat (${originalWidth} px; asli ${fullWidth} px)` : `Resolusi asli foto (${originalWidth} px lebar)`],
+      ['2', '200%'], ['custom', 'Kustom']].filter(Boolean)
       .map(([v, label]) => el('option', { value: v }, label)));
   scale.value = '1';
   scale.addEventListener('change', () => {
     if (scale.value === 'custom') return;
-    width.value = Math.max(1, Math.round(state.width * scale.value));
-    height.value = Math.max(1, Math.round(state.height * scale.value));
+    const k = scale.value === 'original' ? originalWidth / state.width : Number(scale.value);
+    width.value = Math.max(1, Math.round(state.width * k));
+    height.value = Math.max(1, Math.round(state.height * k));
   });
   // lebar dan tinggi menjaga rasio dokumen
   width.addEventListener('input', () => { scale.value = 'custom'; height.value = Math.max(1, Math.round((width.value * state.height) / state.width)); });
@@ -79,8 +90,8 @@ export async function exportDialog(state, name) {
   const note = el('p', { class: 'hint', 'data-export': 'note' });
   const NOTES = {
     pdf: 'PDF berisi satu halaman gambar (JPEG), tanpa transparansi.',
-    svg: 'Shape, path, teks, warna, dan gambar tetap elemen SVG. Layer dengan mask, efek, penyesuaian warna, atau clipping menjadi gambar PNG di dalam SVG.',
-    psd: 'Setiap layer menjadi layer piksel (teks dan shape tidak bisa diedit lagi, mask dan efek menyatu). Nama, urutan, grup, opacity, blend, tampil/sembunyi, dan clipping dipertahankan. Ukuran selalu sama dengan kanvas.',
+    svg: 'Shape, path, teks, warna, dan gambar tetap elemen SVG. Layer dengan mask, efek, penyesuaian warna, atau clipping menjadi gambar PNG di dalam SVG. Gambar foto di SVG memakai resolusi kerja (bukan file asli).',
+    psd: 'Setiap layer menjadi layer piksel (teks dan shape tidak bisa diedit lagi, mask dan efek menyatu). Nama, urutan, grup, opacity, blend, tampil/sembunyi, dan clipping dipertahankan. Ukuran selalu sama dengan kanvas dan memakai resolusi kerja (bukan file asli).',
   };
   const sync = () => {
     const f = format.value;
@@ -105,11 +116,13 @@ export async function exportDialog(state, name) {
 
   const w = clamp(Math.round(Number(width.value)) || 1, 1, MAX_SIDE);
   const h = clamp(Math.round(Number(height.value)) || 1, 1, MAX_SIDE);
-  if (w * h > MAX_AREA) { toast(`Terlalu besar. Maksimal sekitar ${Math.round(MAX_AREA / 1e6)} megapiksel.`); return; }
+  if (w * h > maxArea) { toast(`Terlalu besar untuk memori perangkat ini. Maksimal sekitar ${Math.round(maxArea / 1e6)} megapiksel (sekarang ${(w * h / 1e6).toFixed(1)}).`); return; }
 
   let blob;
   let previewBlob;
+  let usage = null; // { hiLayers, workLayers }
   const f = format.value;
+  toast('Merender…');
   try {
     const flat = f === 'jpg' || f === 'pdf';
     const fill = flat || !transparent.checked ? background.value : null;
@@ -125,7 +138,9 @@ export async function exportDialog(state, name) {
       const small = renderDocument(state, Math.max(1, Math.round(state.width * k)), Math.max(1, Math.round(state.height * k)), null);
       previewBlob = await encodeImage(small, 'png');
     } else {
-      const canvas = renderDocument(state, w, h, fill);
+      const rendered = await renderDocumentHiRes(state, w, h, fill, { onProgress: (p) => { if (p < 1) toast(`Merender… ${Math.round(p * 100)}%`); } });
+      const canvas = rendered.canvas;
+      usage = { hiLayers: rendered.hiLayers, workLayers: rendered.workLayers };
       const raster = await encodeImage(canvas, f === 'pdf' ? 'jpg' : f, quality.value / 100);
       canvas.width = canvas.height = 0;
       if (f === 'pdf') {
@@ -134,7 +149,7 @@ export async function exportDialog(state, name) {
       } else blob = previewBlob = raster;
     }
   } catch (error) {
-    toast(error.message || 'Gagal mengekspor: memori tidak cukup');
+    toast(error.message || 'Gagal mengekspor: memori tidak cukup. Perkecil resolusi atau tutup aplikasi lain.');
     return;
   }
 
@@ -147,6 +162,10 @@ export async function exportDialog(state, name) {
     body: [
       el('img', { class: 'export-preview', src: url, alt: 'Pratinjau hasil ekspor' }),
       el('p', { 'data-export': 'info' }, `${filename} · ${f === 'psd' ? state.width : w} × ${f === 'psd' ? state.height : h} px · ${sizeText(blob.size)}`),
+      usage && (usage.hiLayers || usage.workLayers) ? el('p', { class: 'hint', 'data-export': 'source' },
+        usage.hiLayers ? `${usage.hiLayers} layer foto memakai file asli beresolusi penuh.` : 'Semua layer foto memakai gambar kerja (tidak ada yang perlu file asli pada ukuran ini).',
+        usage.hiLayers && usage.workLayers ? ` ${usage.workLayers} layer lain memakai gambar kerja.` : '') : null,
+      exportLocationControl(),
       shareButton(blob, filename),
     ].filter(Boolean),
   });

@@ -8,7 +8,8 @@ import { corners } from './transform.js';
 import { selectionOutline } from './selection.js';
 import { drawLayers } from './render.js';
 import { contentBounds } from './merge.js';
-import { locate } from './layers.js';
+import { locate, allLayers } from './layers.js';
+import { modeConfig, reportFrame } from './perf.js';
 
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 32;
@@ -27,6 +28,13 @@ export class CanvasView extends Emitter {
   /** Lapisan tambahan milik alat aktif (handle, kotak crop, dll). */
   overlay = null;
   #size = { w: 0, h: 0, dpr: 1 };
+  /** Pengaturan aplikasi (Mode Performa); diisi editor. */
+  settings = {};
+  #interactUntil = 0;
+  #settle = 0;
+  #slow = 1; // 1 = normal; <1 = komposit terasa berat, turunkan resolusi saat interaksi
+  #prevLayers = null;
+  #below = null; // { canvas, k, layers } komposit layer 0..k-1 yang tidak berubah selama interaksi
 
   constructor(canvas, store) {
     super();
@@ -65,7 +73,27 @@ export class CanvasView extends Emitter {
   }
 
   /** Pratinjau sementara pada satu layer (goresan kuas atau perspective). */
-  setLive(live) { this.#live = live; this.refresh(); }
+  setLive(live) { this.#live = live; if (live) this.bump(); this.refresh(); }
+
+  get interacting() { return performance.now() < this.#interactUntil; }
+
+  /**
+   * Menandai bahwa pengguna sedang berinteraksi (geser/transformasi/slider/goresan): komposit memakai resolusi
+   * lebih ringan. Sekitar 200 ms setelah interaksi terakhir, gambar dirender ulang dengan kualitas penuh.
+   */
+  bump() {
+    this.#interactUntil = performance.now() + 220;
+    clearTimeout(this.#settle);
+    this.#settle = setTimeout(() => {
+      this.#interactUntil = 0;
+      this.#dropBelow();
+      this.requestRender();
+    }, 240);
+  }
+
+  #dropBelow() {
+    if (this.#below) { this.#below.canvas.width = this.#below.canvas.height = 0; this.#below = null; }
+  }
 
   /** Paksa komposit ulang. */
   refresh() { this.#composed = null; this.requestRender(); }
@@ -125,11 +153,44 @@ export class CanvasView extends Emitter {
 
   toDoc(p) { return { x: (p.x - this.panX) / this.zoom, y: (p.y - this.panY) / this.zoom }; }
 
-  /** Dokumen besar dikomposit seukuran yang benar-benar terlihat, bukan resolusi penuh. */
+  /**
+   * Skala komposit (1 = resolusi dokumen). Tiga pertimbangan:
+   *  1. zoom: dokumen besar yang ditampilkan kecil tidak perlu dikomposit penuh
+   *  2. batas diam per Mode Performa (Quality tanpa batas)
+   *  3. saat interaksi: anggaran piksel lebih kecil agar geser/transformasi tetap lancar
+   */
   #previewScale(doc) {
-    if (doc.width * doc.height <= 2e6) return 1;
-    const needed = this.zoom * this.#size.dpr;
-    return [0.125, 0.25, 0.5].find((s) => s >= needed) || 1;
+    const cfg = modeConfig(this.settings);
+    const area = doc.width * doc.height;
+    let scale = 1;
+    if (area > 2e6) {
+      const needed = this.zoom * this.#size.dpr;
+      scale = [0.125, 0.25, 0.5].find((s) => s >= needed) || 1;
+    }
+    if (area * scale * scale > cfg.restArea) scale = Math.sqrt(cfg.restArea / area);
+    if (this.interacting) {
+      const adaptive = this.settings.performanceMode === 'quality' ? 1 : this.#slow;
+      const budget = cfg.interactArea * adaptive;
+      if (area * scale * scale > budget) scale = Math.max(0.125, Math.sqrt(budget / area));
+    }
+    return Math.round(scale * 1000) / 1000;
+  }
+
+  /** Indeks layer tingkat atas pertama yang berubah sejak komposit terakhir (jika layak di-cache di bawahnya). */
+  #stableBelow(doc) {
+    const layers = doc.layers;
+    const prev = this.#prevLayers;
+    const cached = this.#below;
+    // cache lama masih berlaku bila semua layer di bawahnya tidak berubah
+    if (cached && cached.k <= layers.length && cached.layers.every((l, i) => l === layers[i])) return cached.k;
+    if (!prev) return 0;
+    let i = 0;
+    while (i < layers.length && i < prev.length && layers[i] === prev[i]) i++;
+    if (i === 0 || i >= layers.length || layers[i].clip) return 0;
+    // pratinjau langsung (kuas/perspective) hanya boleh menyentuh layer di atas batas
+    const liveId = this.#live?.id;
+    if (liveId && layers.slice(0, i).some((l) => l.id === liveId || allLayers(l.children || []).some((c) => c.id === liveId))) return 0;
+    return i;
   }
 
   #composeLayers(doc) {
@@ -138,13 +199,42 @@ export class CanvasView extends Emitter {
     const height = Math.max(1, Math.round(doc.height * scale));
     const sameSize = this.compose.width === width && this.compose.height === height;
     if (this.#composed === doc.layers && sameSize) return;
-    if (!sameSize) Object.assign(this.compose, { width, height });
+    if (!sameSize) { Object.assign(this.compose, { width, height }); this.#dropBelow(); }
+    const t0 = performance.now();
     const ctx = this.composeCtx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    ctx.setTransform(width / doc.width, 0, 0, height / doc.height, 0, 0);
-    drawLayers(ctx, doc.layers, this.#live);
+    const matrix = [width / doc.width, 0, 0, height / doc.height, 0, 0];
+    ctx.setTransform(...matrix);
+    // layer di bawah yang berubah tidak digambar ulang tiap frame interaksi (hanya bila cukup berat untuk bernilai)
+    const heavy = doc.width * doc.height >= 1e6 && doc.layers.length >= 3;
+    const k = this.interacting && heavy ? this.#stableBelow(doc) : 0;
+    if (k > 0) {
+      if (!this.#below || this.#below.k !== k || !this.#below.layers.every((l, i) => l === doc.layers[i])) {
+        this.#dropBelow();
+        const canvas = Object.assign(document.createElement('canvas'), { width, height });
+        const bctx = canvas.getContext('2d');
+        bctx.setTransform(...matrix);
+        drawLayers(bctx, doc.layers.slice(0, k), null);
+        this.#below = { canvas, k, layers: doc.layers.slice(0, k) };
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.#below.canvas, 0, 0);
+      ctx.restore();
+      drawLayers(ctx, doc.layers.slice(k), this.#live);
+    } else {
+      if (!this.interacting) this.#dropBelow();
+      drawLayers(ctx, doc.layers, this.#live);
+    }
     this.#composed = doc.layers;
+    this.#prevLayers = doc.layers;
+    const ms = performance.now() - t0;
+    this.lastComposeMs = ms;
+    if (this.interacting) {
+      this.#slow = ms > 45 ? Math.max(0.25, this.#slow * 0.8) : ms < 14 ? Math.min(1, this.#slow * 1.08) : this.#slow;
+      reportFrame(ms);
+    }
   }
 
   /** Warna hasil gabungan pada koordinat dokumen, atau null bila transparan/di luar. */
@@ -182,6 +272,7 @@ export class CanvasView extends Emitter {
     ctx.fillStyle = this.showChecker ? this.checker : '#232640';
     ctx.fillRect(x, y, dw, dh);
     ctx.imageSmoothingEnabled = this.zoom < 4;
+    ctx.imageSmoothingQuality = modeConfig(this.settings).smoothing;
     ctx.drawImage(this.compose, x, y, dw, dh);
     if (this.showGrid) this.#drawGrid(x, y, dw, dh);
     this.#drawOutline(doc);

@@ -3,8 +3,15 @@ import { applyTransform } from './transform.js';
 import { pixels, newCanvas } from './paint.js';
 import { drawVector } from './shapes.js';
 import { drawWarped } from './perspective.js';
-import { adjustedSource, isAdjusted } from './process.js';
+import { adjustedSource, isAdjusted, renderAdjusted, effectiveValues } from './process.js';
 import { hasEffects } from './effects.js';
+
+/**
+ * Sumber beresolusi asli sementara per layer (id -> bitmap/kanvas), dipasang hanya selama ekspor resolusi tinggi
+ * (export.js). Kosong = semua layer memakai gambar kerja seperti biasa.
+ */
+let hiRes = null;
+export const setHiRes = (map) => { hiRes = map; };
 
 export function drawContent(ctx, layer) {
   // 'medium' cukup tajam saat memperkecil dan jauh lebih ringan di HP
@@ -12,7 +19,9 @@ export function drawContent(ctx, layer) {
   applyTransform(ctx, layer);
   if (layer.type === 'image') {
     let source;
-    if (isAdjusted(layer)) {
+    const hi = hiRes?.get(layer.id);
+    if (hi) source = isAdjusted(layer) ? renderAdjusted(hi, effectiveValues(layer), 1) : hi;
+    else if (isAdjusted(layer)) {
       const m = ctx.getTransform();
       source = adjustedSource(layer, Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)));
     } else source = pixels(layer);

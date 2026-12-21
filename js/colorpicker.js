@@ -251,15 +251,25 @@ export function openColorPicker(input) {
     resizeObserver.disconnect();
     open = null;
   };
+  /* 'cp-close' memberi tahu pemilik input apakah ada perubahan (Phase 13: pengikat warna layer memakainya
+     untuk mengembalikan state asli saat dibatalkan). Dikirim SEBELUM 'change' agar urutannya jelas. */
+  const closed = (changed) => input.dispatchEvent(new CustomEvent('cp-close', { bubbles: true, detail: { changed } }));
   const done = () => {
     const finalHex = rgbToHex(rgb);
     if (input.value !== finalHex) { input.value = finalHex; input.dispatchEvent(new Event('input', { bubbles: true })); }
     const changed = finalHex !== start;
     if (changed) saveRecent(finalHex);
     close(false);
+    closed(changed);
     if (changed) input.dispatchEvent(new Event('change', { bubbles: true }));
   };
-  const cancel = () => close(true);
+  const cancel = () => { close(true); closed(false); };
+  /* "Tanpa warna": hanya untuk input yang menandai dirinya nullable (isi/garis shape dan path). */
+  const none = () => {
+    close(false);
+    input.dispatchEvent(new CustomEvent('fodo-none', { bubbles: true }));
+    closed(true);
+  };
 
   const panel = el('div', { class: 'cp', role: 'dialog', 'aria-label': 'Pemilih warna' },
     el('div', { class: 'cp-head' }, el('b', {}, 'Warna'), el('div', { class: 'cp-swatches' }, oldSwatch, newSwatch)),
@@ -270,6 +280,7 @@ export function openColorPicker(input) {
         recentBox.childElementCount ? el('div', { class: 'cp-recent-wrap' }, el('span', { class: 'cp-ch' }, 'Terakhir'), recentBox) : null,
         note)),
     el('div', { class: 'cp-actions' },
+      input.dataset.nullable === 'true' ? el('button', { type: 'button', class: 'btn small cp-none', 'data-cp-none': '', title: 'Hapus warna ini (transparan)', onclick: none }, 'Tanpa warna') : null,
       el('button', { type: 'button', class: 'btn small', 'data-cp-cancel': '', onclick: cancel }, 'Batal'),
       el('button', { type: 'button', class: 'btn small primary', 'data-cp-done': '', onclick: done }, 'Selesai')));
 
@@ -280,6 +291,7 @@ export function openColorPicker(input) {
   }
 
   open = { input, done, cancel };
+  input.dispatchEvent(new CustomEvent('cp-open', { bubbles: true }));
   (input.closest('dialog') || document.body).append(panel);
   const resizeObserver = new ResizeObserver(() => layout());
   resizeObserver.observe(canvas);

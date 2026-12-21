@@ -33,3 +33,9 @@
   .chip { min-height: 38px; }
   .layer-actions .icon-btn { width: 40px; height: 40px; }
 }
+
+/* Phase 13: palet warna layer di toolbar horizontal (ponsel potret) */
+@media (max-width: 760px) and (orientation: portrait), (max-width: 560px) {
+  .layer-colors { flex-direction: row; width: auto; margin: 0 0 0 4px; padding: 0 0 0 6px; border-top: 0; border-left: 1px solid var(--line); gap: 6px; }
+  .lc-swatch { width: 34px; height: 30px; }
+}

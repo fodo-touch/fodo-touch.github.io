@@ -1,5 +1,5 @@
 /** Titik masuk: layar beranda, navigasi, file picker, drag & drop, pengaturan. */
-import { $, $$, el, clamp } from './utils.js';
+import { $, $$, el, clamp, formatBytes } from './utils.js';
 import { hydrateIcons } from './icons.js';
 import { createEditor } from './editor.js';
 import { openDialog, field, toast } from './ui.js';
@@ -13,6 +13,8 @@ import { deliverFile } from './download.js';
 import { createProjects } from './projects.js';
 import { exportDialog } from './export.js';
 import { icon } from './icons.js';
+import { openStorageManager, exportLocationControl } from './storage-ui.js';
+import { MODES, deviceProfile, effectiveMode, workingSide } from './perf.js';
 
 const PRESETS = [
   ['Instagram Post', 1080, 1080],
@@ -36,12 +38,13 @@ const editor = createEditor({
   pickFiles: () => pickFiles('add'),
   onStatus: () => paintStatus(),
   onSave: () => projects.save(),
-  onExport: () => exportDialog(editor.store.state, editor.store.name),
+  onExport: () => exportDialog(editor.store.state, editor.store.name, settings),
   onBackup: () => saveBackup(),
 });
 const draft = createDraft(editor.store);
 projects = createProjects({
   editor,
+  settings,
   onChange: () => { paintStatus(); if (!$('#home').hidden) paintScreen('home'); },
   onSaved: () => draft.flush(),
 });
@@ -153,8 +156,8 @@ async function paintRecent(attempt = 0) {
   if (run !== recentRun) return;
   note.hidden = false;
   note.textContent = list.length
-    ? 'Proyek disimpan di browser perangkat ini. Menghapus data browser juga menghapus proyek.'
-    : 'Belum ada proyek tersimpan. Tekan tombol Simpan di editor.';
+    ? 'Proyek disimpan di perangkat ini, lengkap dengan layer yang masih bisa diedit. Menghapus data browser juga menghapus proyek.'
+    : 'Belum ada proyek tersimpan. Proyek disimpan otomatis setelah diedit, atau tekan tombol Simpan di editor.';
   note.classList.toggle('plain', !!list.length);
   $('#recent').replaceChildren(...list.map(projectCard));
 }
@@ -166,7 +169,7 @@ function projectCard(meta) {
   return el('div', { class: 'project' },
     el('button', { type: 'button', class: 'project-open', onclick: () => openProject(meta) },
       el('span', { class: 'project-thumb' }, el('img', { src: meta.thumb, alt: '' })),
-      el('span', { class: 'project-info' }, el('b', {}, meta.name), el('small', {}, `${meta.width} × ${meta.height}`), el('small', {}, date))),
+      el('span', { class: 'project-info' }, el('b', {}, meta.name), el('small', {}, `${meta.width} × ${meta.height}${Number.isFinite(meta.bytes) ? ` · ${formatBytes(meta.bytes)}` : ''}`), el('small', {}, date))),
     remove);
 }
 
@@ -269,28 +272,59 @@ async function newProjectDialog(selected = 0) {
   createProject(name.value.trim() || 'Proyek baru', dim(width), dim(height), background.value);
 }
 
+async function storageDialog() {
+  const result = await openStorageManager({ projects, settings, saveSettings, currentId: projects.currentId });
+  if (result === 'new') newProjectDialog();
+  else if (result?.open) openProject(result.open);
+}
+
 async function settingsDialog() {
-  const max = el('select', {}, el('option', { value: '2048' }, '2048 px (hemat memori)'), el('option', { value: '4096' }, '4096 px (kualitas tinggi)'));
-  max.value = String(settings.maxImageSide);
+  const mode = el('select', { 'data-setting': 'performance-mode' }, ...Object.entries(MODES).map(([v, m]) => el('option', { value: v }, m.label)));
+  mode.value = settings.performanceMode || 'auto';
+  const modeHint = el('p', { class: 'note', 'data-setting-hint': '' });
+  const paintHint = () => {
+    const actual = effectiveMode({ ...settings, performanceMode: mode.value });
+    const p = deviceProfile();
+    modeHint.textContent = `${MODES[mode.value].hint}${mode.value === 'auto' ? ` Saat ini: ${MODES[actual].label} (RAM ${p.memory ?? '?'} GB, ${p.cores ?? '?'} inti).` : ''} Mode ini tidak mengubah file asli atau kualitas ekspor.`;
+  };
+  mode.addEventListener('change', paintHint);
+  paintHint();
+  const max = el('select', { 'data-setting': 'max-side' },
+    el('option', { value: 'auto' }, 'Otomatis (ikut Mode Performa)'),
+    el('option', { value: '2048' }, '2048 px (hemat memori)'), el('option', { value: '3072' }, '3072 px (seimbang)'), el('option', { value: '4096' }, '4096 px (kualitas tinggi)'));
+  max.value = String(settings.maxImageSide ?? 'auto');
+  if (max.value !== String(settings.maxImageSide ?? 'auto')) max.value = 'auto';
   const check = (value) => el('input', { type: 'checkbox', checked: value });
   const grid = check(settings.grid);
   const snap = check(settings.snap !== false);
   const checker = check(settings.checkerboard);
+  const auto = check(settings.autosave !== false);
+  const ask = check(settings.importPrompt !== 'never');
   const row = (label, input) => el('label', { class: 'field check' }, label, input);
-  const ok = await openDialog({
+  const answer = await openDialog({
     title: 'Pengaturan',
     confirm: 'Simpan',
-    body: [field('Batas sisi gambar saat diimpor', max), row('Tampilkan grid', grid), row('Tempel otomatis ke tengah/tepi kanvas', snap), row('Latar kotak-kotak transparansi', checker),
+    extra: 'Penyimpanan…',
+    body: [field('Mode Performa', mode), modeHint, field('Batas sisi gambar kerja saat impor', max),
+      row('Tanya saat impor gambar besar', ask), row('Simpan otomatis ke proyek', auto),
+      row('Tampilkan grid', grid), row('Tempel otomatis ke tengah/tepi kanvas', snap), row('Latar kotak-kotak transparansi', checker),
+      exportLocationControl(),
       el('div', { class: 'credit-mini' }, el('p', { class: 'note' }, 'Fodo Touch oleh Fadlan Shabila'),
         el('div', { class: 'credit-links' },
           el('a', { class: 'btn small', href: 'https://www.instagram.com/fdxyttza/', target: '_blank', rel: 'noopener noreferrer', 'data-credit': 'instagram' }, 'Instagram @fdxyttza'),
           el('a', { class: 'btn small', href: 'https://www.tiktok.com/@fadlansh4', target: '_blank', rel: 'noopener noreferrer', 'data-credit': 'tiktok' }, 'TikTok @fadlansh4')))],
   });
-  if (!ok) return;
-  Object.assign(settings, { maxImageSide: Number(max.value), grid: grid.checked, snap: snap.checked, checkerboard: checker.checked });
+  if (!answer) return;
+  Object.assign(settings, {
+    maxImageSide: max.value === 'auto' ? 'auto' : Number(max.value), performanceMode: mode.value,
+    importPrompt: ask.checked ? 'ask' : 'never', autosave: auto.checked,
+    grid: grid.checked, snap: snap.checked, checkerboard: checker.checked,
+  });
   saveSettings(settings);
   editor.applySettings();
+  projects.applySettings();
   toast('Pengaturan disimpan');
+  if (answer === 'extra') storageDialog();
 }
 
 /* ---------- Beranda ---------- */
@@ -306,6 +340,7 @@ const actions = {
   'add-image': () => pickFiles('add'),
   'new-project': () => newProjectDialog(),
   settings: settingsDialog,
+  storage: storageDialog,
   home: showHome,
   'open-backup': () => { backupInput.value = ''; backupInput.click(); },
 };
@@ -339,3 +374,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !$
 
 installColorPicker();
 loadSavedFonts();
+
+/* Kait pengujian otomatis: hanya aktif dengan ?test di alamat. Tidak dipakai pengguna biasa. */
+if (new URLSearchParams(location.search).has('test')) window.__fodo = { editor, projects, draft, settings };

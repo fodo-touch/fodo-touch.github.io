@@ -5,11 +5,21 @@
  */
 import { Emitter } from './utils.js';
 import { History } from './history.js';
+import { releaseBitmaps } from './memory.js';
 
 export class Store extends Emitter {
   state = null;
   name = '';
   history = new History();
+
+  constructor() {
+    super();
+    // bitmap yang tak terjangkau lagi (riwayat terpangkas / dokumen ditutup) dilepas, bukan menunggu GC
+    this.history.onDiscard = (states) => {
+      // ditunda agar tidak mengganggu render/penyimpanan yang sedang berjalan di frame ini
+      setTimeout(() => releaseBitmaps(states, [this.state, ...this.history.entries.map((e) => e.state)]), 1200);
+    };
+  }
   /** Acuan terakhir yang aman (saat dibuka atau disimpan). */
   saved = null;
 
@@ -23,6 +33,12 @@ export class Store extends Emitter {
     this.saved = { layers: state.layers, width: state.width, height: state.height, name };
   }
   markUnsaved() { this.saved = null; }
+  /** Mengganti nama tanpa mengubah status "belum tersimpan" (mis. nama diganti dari manajer proyek). */
+  rename(name, { persisted = false } = {}) {
+    this.name = name;
+    if (persisted && this.saved) this.saved = { ...this.saved, name };
+    this.emit('meta');
+  }
 
   load(name, state, label) {
     this.name = name;

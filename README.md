@@ -1,4 +1,4 @@
-# Fodo Touch — Fase 12 (+ Fase 11, 10, 9, 8, Pen, 7)
+# Fodo Touch — Fase 13 (+ Fase 12, 11, 10, 9, 8, Pen, 7)
 
 ## Menjalankan
 ES Modules tidak bisa dibuka lewat `file://`, jadi gunakan server lokal:
@@ -37,6 +37,11 @@ input → alat/panel → `store.js` (model dokumen) → event → canvas + panel
 | docops.js | ubah ukuran, putar, balik seluruh dokumen |
 | draft.js, backup.js | draf otomatis, file cadangan proyek |
 | export.js, download.js | ekspor PNG/JPG/WebP dan penyerahan file |
+| layercolor.js, colorbar.js | (F13) warna per layer: slot warna sesuai tipe layer, palet toolbar, sinkron dengan Properti |
+| perf.js, source.js, memory.js | (F13) Mode Performa, gambar kerja vs asli, pelepasan bitmap |
+| import-dialog.js, export-hires.js | (F13) dialog impor gambar besar; ekspor resolusi tinggi dari berkas asli (per pita) |
+| storage-ui.js, platform/ | (F13) Kelola penyimpanan, lokasi ekspor; adapter Web dan Android |
+| android-native/, tools/ | (F13) kerangka plugin Android (belum diuji) dan skrip build satu-file |
 
 ## Sudah berfungsi
 Beranda, preset, buka/tambah gambar, drag & drop, layer (baru, hapus, duplikat, nama, urutan,
@@ -94,7 +99,7 @@ draf otomatis, file cadangan proyek (.fodo.json).
   Menutup tab dalam jeda itu bisa kehilangan perubahan terakhir.
 - Blur dan Sharpness memerlukan filter canvas; bila browser tidak mendukung, slidernya disembunyikan.
 
-## Belum
+## Belum (sebagian sudah dikerjakan di Fase 13 — lihat bagian Fase 13)
 Autosave langsung ke proyek tersimpan, pasang sebagai aplikasi (PWA/offline), curves dan levels,
 layer penyesuaian terpisah, grup bersarang.
 
@@ -145,3 +150,26 @@ Belum ada: Content-Aware Fill dan hapus latar otomatis (lihat laporan kelayakan)
 - **Path + Move tool**: menskala path dengan Move tool kini benar-benar membesar/mengecil titik-titiknya (sebelumnya hanya kotak pilihan yang berubah). Tebal garis tetap, dan path tetap bisa diedit titiknya lewat Pen > "Edit path aktif". Menggeser path juga mempertahankan mode path.
 - **Font dari perangkat** (`fonts.js`, `fontdialog.js`): alat Teks punya pilihan font dan tombol "Tambah font…" (juga di panel Properti). Pilih file TTF/OTF/WOFF/WOFF2 (beberapa sekaligus) atau satu folder (Chrome/Edge desktop). Font disimpan di IndexedDB browser, muncul di pilihan font, bisa dihapus. Font hanya ada di browser tempat ditambahkan; di perangkat lain teks memakai font cadangan. Ekspor SVG tidak menyematkan font.
 - **Kredit**: bagian "Tentang pembuat" di beranda dan di Pengaturan, dengan tombol ke Instagram @fdxyttza dan TikTok @fadlansh4.
+
+## Fase 13
+
+### Penyimpanan internal
+- Proyek disimpan lokal di IndexedDB (`projects` + `data`), lengkap dengan struktur layer (posisi, ukuran, opacity, blend, visibilitas, teks, shape, pen/path, goresan). Skema proyek = 13; proyek Fase 12 tetap terbuka dan ditulis ulang ke format baru saat disimpan otomatis.
+- **Autosave** (debounce 2 dtk, juga saat tab disembunyikan/ditutup). Dokumen baru baru disimpan setelah ada suntingan pertama, sehingga tidak ada proyek kosong. Bisa dimatikan di Pengaturan (draf pemulihan tetap berjalan). Peringatan `beforeunload` hanya muncul selama ada perubahan yang belum tersimpan.
+- **Kelola penyimpanan** (tombol di Proyek Terakhir dan di Pengaturan): daftar proyek dengan ukuran dan waktu ubah, buka, ganti nama, hapus (dengan konfirmasi), proyek baru tanpa menimpa yang lain, perkiraan kuota browser.
+- **Lokasi ekspor**: Web — folder pilihan lewat File System Access API bila didukung (diingat; diminta ulang bila tidak bisa diakses), selain itu unduhan browser biasa. Android (Capacitor) — `Download/Fodo Touch` via MediaStore atau folder SAF; kerangka ada di `android-native/` dan **belum diuji di perangkat**. Tidak memakai `MANAGE_EXTERNAL_STORAGE`.
+
+### Warna layer terpadu
+Palet di toolbar mengikuti layer aktif: Shape/Path → Isi + Garis (bisa "Tanpa warna", tidak boleh keduanya kosong), Teks → warna teks, layer warna rata → Warna. Pratinjau langsung, satu langkah Undo per perubahan, batal tidak meninggalkan riwayat, Properti ikut sinkron (satu jalur kode `bindLayerColor`), tidak memengaruhi layer lain. Memakai color picker yang sudah ada (HEX/RGB). Warna utama global (kuas, dll.) hanya tampil untuk alat yang memerlukannya.
+
+### Optimasi gambar & performa
+- Impor gambar besar: dekode langsung ke ukuran kerja (Otomatis/2048/3072/4096 sisi terpanjang); dialog hanya muncul untuk gambar besar ("jangan tanya lagi" tersedia). Berkas asli disimpan terkait layer (non-destruktif); operasi yang mengganti bitmap kerja otomatis memutus tautan ke asli.
+- **Mode Performa** (Pengaturan): Otomatis / Performa / Seimbang / Kualitas. Memengaruhi resolusi kerja, kualitas saat interaksi, cache layer di bawah layer aktif, dan anggaran memori Undo. Tidak pernah mengubah berkas asli.
+- **Ekspor** PNG/JPG/WebP/PDF dirender dari berkas asli (pita bila besar). Batas: sisi terpanjang 12000 px dan sekitar 35 megapiksel (menyesuaikan perangkat); di atas itu opsi "Maksimum perangkat" dipakai. **SVG dan PSD memakai resolusi kerja** (tertulis di dialog ekspor).
+- Bitmap yang tak terjangkau lagi (riwayat Undo terbuang, dokumen diganti) dilepas dengan `ImageBitmap.close()`.
+
+### Pengujian (Playwright + Chromium, desktop)
+Skrip ada di `tests/` pada paket serah-terima. Hasil dan batasan ada pada Laporan Penyelesaian Fase 13. Belum diuji: perangkat Android nyata, WebView Capacitor, Safari/iOS, SAF/MediaStore asli.
+
+### Build satu file
+    npm i -D esbuild && node tools/build-single.mjs     # menghasilkan fodo-touch-satu-file.html

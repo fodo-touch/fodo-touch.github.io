@@ -26,3 +26,12 @@ export class Emitter {
   }
   emit(type, data) { this.#handlers.get(type)?.forEach((fn) => fn(data)); }
 }
+
+/** 1536 -> "1,5 KB". Dipakai untuk ukuran proyek dan file. */
+export function formatBytes(bytes) {
+  if (!Number.isFinite(bytes)) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1048576) return `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB`.replace('.', ',');
+  if (bytes < 1073741824) return `${(bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0)} MB`.replace('.', ',');
+  return `${(bytes / 1073741824).toFixed(1)} GB`.replace('.', ',');
+}

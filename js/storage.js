@@ -5,7 +5,12 @@
  *      'projects' (ringkasan + thumbnail) dan 'data' (layer + blob gambar)
  */
 const KEY = 'fodo-touch:settings';
-const DEFAULTS = { maxImageSide: 4096, grid: false, snap: true, checkerboard: true };
+/* Phase 13: autosave ke proyek, Mode Performa, dan dialog impor gambar besar.
+   maxImageSide 'auto' = ikut Mode Performa; angka (2048/4096) = batas manual dari Phase 12. */
+const DEFAULTS = {
+  maxImageSide: 'auto', grid: false, snap: true, checkerboard: true,
+  autosave: true, performanceMode: 'auto', importPrompt: 'ask',
+};
 
 export function loadSettings() {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; }
@@ -90,6 +95,9 @@ async function transaction(stores, mode, work) {
   }
 }
 
+export const getMeta = (id) => transaction(['projects'], 'readonly', (p) => p.get(id));
+export const putMeta = (meta) => transaction(['projects'], 'readwrite', (p) => p.put(meta));
+
 export const listProjects = async () =>
   (await transaction(['projects'], 'readonly', (p) => p.getAll())).sort((a, b) => b.updatedAt - a.updatedAt);
 
@@ -124,3 +132,17 @@ const fontRange = () => IDBKeyRange.bound('font:', 'font:\uffff');
 export const listFonts = () => transaction(['data'], 'readonly', (d) => d.getAll(fontRange()));
 export const putFont = (record) => transaction(['data'], 'readwrite', (d) => d.put(record));
 export const deleteFont = (id) => transaction(['data'], 'readwrite', (d) => d.delete(id));
+
+/* Preferensi biner (mis. handle folder ekspor) di store 'data' dengan awalan "pref:" (tidak muncul di daftar proyek). */
+export const getPref = async (key) => (await transaction(['data'], 'readonly', (d) => d.get(`pref:${key}`)))?.value;
+export const putPref = (key, value) => transaction(['data'], 'readwrite', (d) => d.put({ id: `pref:${key}`, value, updatedAt: Date.now() }));
+export const deletePref = (key) => transaction(['data'], 'readwrite', (d) => d.delete(`pref:${key}`));
+
+/** Perkiraan pemakaian penyimpanan browser: { usage, quota, persisted } (null bila tidak didukung). */
+export async function storageEstimate() {
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    const persisted = await navigator.storage?.persisted?.();
+    return { usage: estimate?.usage ?? null, quota: estimate?.quota ?? null, persisted: persisted ?? null };
+  } catch { return { usage: null, quota: null, persisted: null }; }
+}

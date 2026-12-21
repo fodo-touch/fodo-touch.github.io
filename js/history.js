@@ -20,17 +20,27 @@ export class History {
     this.index = -1;
     this.trimmed = false; // true bila ada langkah dibuang karena memori
   }
-  reset(label, state) { this.entries = [{ label, state }]; this.index = 0; this.trimmed = false; }
+  /** Dipanggil dengan daftar state yang dibuang (riwayat terpangkas, cabang Redo hilang, dokumen diganti). */
+  onDiscard = null;
+  reset(label, state) {
+    const old = this.entries.map((e) => e.state);
+    this.entries = [{ label, state }];
+    this.index = 0;
+    this.trimmed = false;
+    if (old.length) this.onDiscard?.(old);
+  }
   push(label, state) {
+    const dropped = this.entries.slice(this.index + 1).map((e) => e.state);
     this.entries.length = this.index + 1;
     this.entries.push({ label, state });
-    if (this.entries.length > this.limit) this.entries.shift();
+    if (this.entries.length > this.limit) dropped.push(this.entries.shift().state);
     // selalu sisakan minimal satu langkah Undo
     while (this.entries.length > 2 && this.retainedBytes() > this.budget) {
-      this.entries.shift();
+      dropped.push(this.entries.shift().state);
       this.trimmed = true;
     }
     this.index = this.entries.length - 1;
+    if (dropped.length) this.onDiscard?.(dropped);
   }
   /** Byte gambar (RGBA) yang tidak dipakai dokumen terbaru. */
   retainedBytes() {

@@ -3,6 +3,7 @@
  * (goresan kuas dilebur). Riwayat Undo tidak ikut disimpan.
  */
 import { pixels, newCanvas } from './paint.js';
+import { hasOriginal } from './source.js';
 
 /** Blob yang sudah pernah dibuat, agar gambar yang tak berubah tidak dikodekan ulang. */
 const blobs = new WeakMap();
@@ -50,9 +51,16 @@ async function packLayer(layer) {
   const encoded = mask && packCanvas(mask.image);
   let record = { ...layer };
   if (layer.type === 'image') {
-    const blob = encode(layer);
-    const { bitmap, strokes, ox, oy, ...rest } = layer;
-    record = { ...rest, blob: await blob };
+    const { bitmap, strokes, ox, oy, original, ...rest } = layer;
+    if (hasOriginal(layer)) {
+      // Phase 13: simpan file asli (+ goresan kuas sebagai patch PNG kecil); gambar kerja dibuat ulang dari file itu
+      // saat dibuka. Hemat ruang dan tautan ke resolusi penuh tetap utuh setelah edit.
+      record = {
+        ...rest, blob: original.blob, hasOriginal: true, ox, oy,
+        work: { width: bitmap.width, height: bitmap.height }, originalSize: { width: original.width, height: original.height },
+        strokes: await Promise.all((strokes || []).map(async (st) => ({ ...st, image: await packCanvas(st.image) }))),
+      };
+    } else record = { ...rest, blob: await encode(layer) };
   }
   if (mask) record.mask = { ...mask, image: await encoded };
   return record;
@@ -62,10 +70,17 @@ async function unpackLayer(record) {
   if (record.children) return { ...record, children: await Promise.all(record.children.map(unpackLayer)) };
   let layer = { ...record };
   if (record.type === 'image') {
-    const { blob, ...rest } = record;
-    const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-    rememberBlob(bitmap, blob);
-    layer = { ...rest, bitmap };
+    const { blob, hasOriginal: linked, work, originalSize, ...rest } = record;
+    let bitmap;
+    if (linked && work) {
+      bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image', resizeWidth: work.width, resizeHeight: work.height, resizeQuality: 'high' });
+      const strokes = await Promise.all((rest.strokes || []).map(async (st) => ({ ...st, image: await unpackCanvas(st.image) })));
+      layer = { ...rest, bitmap, strokes, original: { blob, width: originalSize.width, height: originalSize.height, base: bitmap } };
+    } else {
+      bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+      rememberBlob(bitmap, blob);
+      layer = { ...rest, bitmap };
+    }
   }
   if (record.mask) layer.mask = { ...record.mask, image: await unpackCanvas(record.mask.image) };
   return layer;
@@ -84,4 +99,17 @@ export async function unpackState(packed) {
     ? { ...packed.selection, mask: await unpackCanvas(packed.selection.mask) }
     : packed.selection;
   return { ...packed, selection, layers: await Promise.all(packed.layers.map(unpackLayer)) };
+}
+
+/** Ukuran proyek yang sudah dikemas (byte): semua Blob gambar + perkiraan data layer (JSON). */
+export function packedBytes(value) {
+  const blobBytes = (v) => {
+    if (v instanceof Blob) return v.size;
+    if (Array.isArray(v)) return v.reduce((sum, x) => sum + blobBytes(x), 0);
+    if (!v || typeof v !== 'object') return 0;
+    return Object.values(v).reduce((sum, x) => sum + blobBytes(x), 0);
+  };
+  let meta = 0;
+  try { meta = JSON.stringify(value, (_, v) => (v instanceof Blob ? 0 : v))?.length ?? 0; } catch { /* abaikan */ }
+  return blobBytes(value) + meta;
 }
