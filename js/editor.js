@@ -9,6 +9,7 @@ import { pruneCache } from './paint.js';
 import { editSelection, paintBlocker } from './operations.js';
 import { attachGestures } from './gestures.js';
 import { addLayer, allLayers, createDocument, createEmptyLayer, createImageLayer, createFillLayer, getActive, isProtected, removeLayer } from './layers.js';
+import { prepareFiles } from './formats.js';
 import { decodeImage, inspectImage, isSupported } from './import.js';
 import { workingSide, needsOptimization, reportFrame } from './perf.js';
 import { importLargeDialog } from './import-dialog.js';
@@ -265,6 +266,8 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
     },
     /** Dokumen baru seukuran gambar pertama; gambar lain jadi layer di atasnya. */
     async openImages(files) {
+      files = await prepareFiles([...files], toast);
+      if (!files.length) return false;
       const psd = files.find(isPsdFile);
       if (psd) {
         try {
@@ -295,6 +298,8 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
       return true;
     },
     async addImages(files) {
+      files = await prepareFiles([...files], toast);
+      if (!files.length) return;
       if (files.some(isPsdFile)) { toast('PSD dibuka lewat "Buka Gambar" agar layer-nya tetap terpisah'); files = files.filter((f) => !isPsdFile(f)); }
       const pdfs = files.filter(isPdfFile);
       let added = store.state;

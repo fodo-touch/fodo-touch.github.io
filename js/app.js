@@ -17,7 +17,8 @@ import { openStorageManager, exportLocationControl } from './storage-ui.js';
 import { MODES, deviceProfile, effectiveMode, workingSide } from './perf.js';
 
 const PRESETS = [
-  ['Instagram Post', 1080, 1080],
+  ['Instagram Portrait', 1080, 1440],
+  ['Square Post', 1080, 1080],
   ['Instagram Story', 1080, 1920],
   ['YouTube Thumbnail', 1280, 720],
   ['Wallpaper Desktop', 1920, 1080],

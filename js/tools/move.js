@@ -100,7 +100,7 @@ const SNAP_PX = 8;
  * atas/tengah/bawah terhadap 0, H/2, H. Tiap sumbu memilih selisih terkecil,
  * sehingga pojok, tengah-sisi dan tengah kanvas ikut tertangkap.
  */
-export function snapBox(box, dx, dy, width, height, threshold) {
+export function snapBox(box, dx, dy, width, height, threshold, xs = [0, width / 2, width], ys = [0, height / 2, height]) {
   const best = (starts, targets, d) => {
     let pick = null;
     for (const s of starts) for (const t of targets) {
@@ -109,9 +109,62 @@ export function snapBox(box, dx, dy, width, height, threshold) {
     }
     return pick;
   };
-  const sx = best([box.left, (box.left + box.right) / 2, box.right], [0, width / 2, width], dx);
-  const sy = best([box.top, (box.top + box.bottom) / 2, box.bottom], [0, height / 2, height], dy);
+  const sx = best([box.left, (box.left + box.right) / 2, box.right], xs, dx);
+  const sy = best([box.top, (box.top + box.bottom) / 2, box.bottom], ys, dy);
   return { dx: dx + (sx ? sx.delta : 0), dy: dy + (sy ? sy.delta : 0), x: sx?.at ?? null, y: sy?.at ?? null };
+}
+
+/** Garis target: tepi/tengah kanvas serta tepi/tengah layer lain yang terlihat. */
+function snapTargets(state, skip) {
+  const xs = [0, state.width / 2, state.width];
+  const ys = [0, state.height / 2, state.height];
+  for (const l of allLayers(state.layers)) {
+    if (skip.has(l.id) || l.type === 'group' || l.type === 'empty' || l.type === 'fill' || !l.visible
+      || locate(state, l.id).parent?.visible === false) continue;
+    const b = boundsOf(corners(l));
+    xs.push(b.left, (b.left + b.right) / 2, b.right);
+    ys.push(b.top, (b.top + b.bottom) / 2, b.bottom);
+  }
+  return { xs, ys };
+}
+
+const handlePoint = (layer, [hx, hy]) =>
+  apply(frameMatrix(layer), (hx * layer.scaleX * layer.width) / 2, (hy * layer.scaleY * layer.height) / 2);
+
+/**
+ * Snapping saat resize. Sisi, atau pojok proporsional: semua titik bergerak sepanjang garis anchor→titik,
+ * jadi cukup mencari satu rasio r. Pojok "Bebas": handle sama dengan pointer, tiap sumbu ditempel terpisah.
+ */
+export function snapScale(layer, sign, point, free, { xs, ys }, threshold) {
+  const [hx, hy] = sign;
+  const next = { ...layer, ...scaled(layer, sign, point, free) };
+  const handle = handlePoint(next, sign);
+  if (hx && hy && free) {
+    const near1 = (v, list) => list.reduce((p, t) => (Math.abs(t - v) <= threshold && (p === null || Math.abs(t - v) < Math.abs(p - v)) ? t : p), null);
+    const x = near1(handle.x, xs);
+    const y = near1(handle.y, ys);
+    return { point: { x: x ?? handle.x, y: y ?? handle.y }, x, y };
+  }
+  const anchor = handlePoint(layer, [-hx, -hy]);
+  const moving = hx && hy ? [...corners(next), { x: next.x, y: next.y }] : [handle];
+  let best = null;
+  for (const p of moving) for (const [axis, list] of [['x', xs], ['y', ys]]) {
+    const span = p[axis] - anchor[axis];
+    if (Math.abs(span) < 0.5) continue;
+    for (const t of list) {
+      const gap = Math.abs(t - p[axis]);
+      const r = (t - anchor[axis]) / span;
+      // jarak yang ditempuh handle juga dibatasi agar tidak melompat pada sudut rotasi landai
+      const jump = Math.abs(r - 1) * Math.hypot(handle.x - anchor.x, handle.y - anchor.y);
+      if (r > 0.02 && gap <= threshold && jump <= threshold * 2 && (!best || gap < best.gap)) best = { gap, r, axis, t };
+    }
+  }
+  if (!best) return { point: handle, x: null, y: null };
+  return {
+    point: { x: anchor.x + best.r * (handle.x - anchor.x), y: anchor.y + best.r * (handle.y - anchor.y) },
+    x: best.axis === 'x' ? best.t : null,
+    y: best.axis === 'y' ? best.t : null,
+  };
 }
 
 const AUTO_KEY = 'fodo-touch:auto-select';
@@ -136,7 +189,10 @@ export const move = {
       }
       // pada layer yang sangat kecil hanya pojok kanan-bawah, agar isi tetap bisa digeser
       const index = h.points.findIndex((p, i) => (!h.tiny || i === 2) && near(e.screen, p));
-      if (index >= 0) { this.drag = { mode: 'scale', layer: h.layer, sign: SIGNS[index] }; return; }
+      if (index >= 0) { const at = handlePoint(h.layer, SIGNS[index]);
+        this.drag = { mode: 'scale', layer: h.layer, sign: SIGNS[index], grab: { x: at.x - e.doc.x, y: at.y - e.doc.y }, targets: snapTargets(store.state, new Set([h.layer.id])) };
+        return;
+      }
     }
     const { state } = store;
     const { width, height } = state;
@@ -163,7 +219,7 @@ export const move = {
     const flat = allLayers(target.children || [target]).filter((l) => l.type !== 'group' && l.type !== 'empty');
     const pts = flat.flatMap((l) => corners(l));
     const box = pts.length ? boundsOf(pts) : null;
-    this.drag = { mode: 'move', items, start: e.doc, group: !!target.children, box };
+    this.drag = { mode: 'move', items, start: e.doc, group: !!target.children, box, targets: snapTargets(state, new Set([target.id, ...flat.map((l) => l.id)])) };
   },
 
   move({ store, view }, e) {
@@ -175,14 +231,22 @@ export const move = {
       let dy = Math.round(e.doc.y - d.start.y);
       this.guides = null;
       if (view.snap && d.box && !e.alt) {
-        const s = snapBox(d.box, dx, dy, store.state.width, store.state.height, SNAP_PX / view.zoom);
+        const s = snapBox(d.box, dx, dy, store.state.width, store.state.height, SNAP_PX / view.zoom, d.targets.xs, d.targets.ys);
         dx = Math.round(s.dx); dy = Math.round(s.dy);
         if (s.x !== null || s.y !== null) this.guides = { x: s.x, y: s.y };
       }
       view.requestRender();
       store.preview(d.items.reduce((s, i) => updateLayer(s, i.id, { x: i.x + dx, y: i.y + dy }), store.state));
     } else if (d.mode === 'scale') {
-      store.preview(updateLayer(store.state, d.layer.id, settle({ ...d.layer, ...scaled(d.layer, d.sign, e.doc, this.free) })));
+      let point = { x: e.doc.x + d.grab.x, y: e.doc.y + d.grab.y };
+      this.guides = null;
+      if (view.snap && !e.alt) {
+        const s = snapScale(d.layer, d.sign, point, this.free, d.targets, SNAP_PX / view.zoom);
+        point = s.point;
+        if (s.x !== null || s.y !== null) this.guides = { x: s.x, y: s.y };
+      }
+      view.requestRender();
+      store.preview(updateLayer(store.state, d.layer.id, settle({ ...d.layer, ...scaled(d.layer, d.sign, point, this.free) })));
     } else {
       const now = Math.atan2(e.doc.y - d.layer.y, e.doc.x - d.layer.x);
       let rotation = d.layer.rotation + ((now - d.angle) * 180) / Math.PI;
@@ -229,7 +293,7 @@ export const move = {
   /** Garis bantu hijau-kebiruan saat menempel ke tepi/tengah kanvas. */
   drawGuides({ store, view }, ctx) {
     const g = this.guides;
-    if (!g || this.drag?.mode !== 'move') return;
+    if (!g || !['move', 'scale'].includes(this.drag?.mode)) return;
     const { width, height } = store.state;
     ctx.save();
     ctx.strokeStyle = '#35B9FF';
