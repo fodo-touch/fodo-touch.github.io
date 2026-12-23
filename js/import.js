@@ -58,7 +58,7 @@ export async function decodeImage(file, options = 4096) {
     if (bitmap !== full) full.close();
   }
   const resized = bitmap.width < width || bitmap.height < height;
-  // salinan di memori: file asli di galeri bisa berubah sebelum proyek disimpan
+  // salinan di memori: file asli di galeri bisa berubah sebelum project disimpan
   const originalBlob = new Blob([await file.arrayBuffer()], { type: file.type });
   if (!resized) rememberBlob(bitmap, originalBlob);
   const name = file.name.replace(/\.[^.]+$/, '') || 'Gambar';

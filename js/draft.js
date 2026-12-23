@@ -1,6 +1,6 @@
 /**
  * Draf otomatis: perubahan yang belum disimpan dicatat beberapa detik kemudian,
- * terpisah dari proyek tersimpan (tidak pernah menimpanya). Dipulihkan dari beranda.
+ * terpisah dari project tersimpan (tidak pernah menimpanya). Dipulihkan dari beranda.
  */
 import { putDraft, deleteDraft } from './storage.js';
 import { packState } from './serialize.js';

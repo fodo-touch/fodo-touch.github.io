@@ -1,4 +1,4 @@
-/** File cadangan proyek (.fodo.json): dokumen beserta gambarnya dalam satu file JSON. */
+/** File cadangan project (.fodo.json): dokumen beserta gambarnya dalam satu file JSON. */
 import { packState, unpackState } from './serialize.js';
 
 const toDataURL = (blob) => new Promise((resolve, reject) => {

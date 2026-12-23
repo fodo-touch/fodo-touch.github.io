@@ -3,6 +3,7 @@
  * (goresan kuas dilebur). Riwayat Undo tidak ikut disimpan.
  */
 import { pixels, newCanvas } from './paint.js';
+import { bound } from './smart.js';
 import { hasOriginal } from './source.js';
 
 /** Blob yang sudah pernah dibuat, agar gambar yang tak berubah tidak dikodekan ulang. */
@@ -82,6 +83,7 @@ async function unpackLayer(record) {
       layer = { ...rest, bitmap };
     }
   }
+  if (layer.smart) bound.set(layer.smart, layer.bitmap);
   if (record.mask) layer.mask = { ...record.mask, image: await unpackCanvas(record.mask.image) };
   return layer;
 }
@@ -101,7 +103,7 @@ export async function unpackState(packed) {
   return { ...packed, selection, layers: await Promise.all(packed.layers.map(unpackLayer)) };
 }
 
-/** Ukuran proyek yang sudah dikemas (byte): semua Blob gambar + perkiraan data layer (JSON). */
+/** Ukuran project yang sudah dikemas (byte): semua Blob gambar + perkiraan data layer (JSON). */
 export function packedBytes(value) {
   const blobBytes = (v) => {
     if (v instanceof Blob) return v.size;

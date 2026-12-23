@@ -172,7 +172,6 @@ export function createPropertiesPanel({ store, startPerspective, backup }) {
         button('Putar ↻ 90°', () => store.commit('Putar dokumen', rotateDocument(store.state, 1))),
         button('Balik semua ↔', () => store.commit('Balik dokumen', flipDocument(store.state, 'x'))),
         button('Balik semua ↕', () => store.commit('Balik dokumen', flipDocument(store.state, 'y')))),
-      el('div', { class: 'row field' }, button('Simpan file cadangan proyek', backup)),
     ];
   }
 

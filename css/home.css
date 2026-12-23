@@ -75,3 +75,15 @@ dialog.wide { width: min(94vw, 580px); }
 .el-text b { overflow: hidden; text-overflow: ellipsis; }
 .el-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .home h2 .section-link { float: right; font-weight: 500; font-size: 13px; }
+
+/* Project Terakhir ringkas: HP 2 kolom, tablet dan desktop mengikuti lebar */
+.recent { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.project-thumb { height: 76px; padding: 6px; }
+.project-thumb img { max-height: 64px; }
+.project-info { padding: 6px 8px 8px; }
+.project-info b { font-size: 13px; }
+.project-info small { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project > .icon-btn { width: 30px; height: 30px; }
+@media (min-width: 600px) { .recent { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; } .project-thumb { height: 92px; } .project-thumb img { max-height: 80px; } }
+@media (min-width: 1024px) { .recent { grid-template-columns: repeat(auto-fill, minmax(180px, 210px)); } .project-thumb { height: 104px; } .project-thumb img { max-height: 92px; } }
+.recent { width: 100%; justify-self: stretch; align-self: stretch; }

@@ -23,15 +23,14 @@
         <h1>Mulai berkarya.</h1>
         <p>Editor foto berbasis layer untuk sentuhan dan mouse. Foto diproses di perangkat Anda.</p>
         <div class="hero-actions">
-          <button class="btn primary" data-action="open-image"><span data-icon="image"></span>Buka Gambar / PSD / PDF</button>
-          <button class="btn" data-action="new-project"><span data-icon="plus"></span>Proyek Baru</button>
-          <button class="btn" data-action="open-backup"><span data-icon="save"></span>Buka Cadangan</button>
+          <button class="btn primary" data-action="open-image"><span data-icon="image"></span>Buka Gambar/Project</button>
+          <button class="btn" data-action="new-project"><span data-icon="plus"></span>Project Baru</button>
         </div>
       </section>
       <button id="resume" class="resume" hidden></button>
       <div id="drafts" class="drafts"></div>
       <section>
-        <h2>Proyek Terakhir <button type="button" class="btn small section-link" data-action="storage">Kelola penyimpanan</button></h2>
+        <h2>Project Terakhir <button type="button" class="btn small section-link" data-action="storage">Kelola penyimpanan</button></h2>
         <div id="recent" class="recent"></div>
         <p id="recent-note" class="empty-state">Memuat…</p>
       </section>
@@ -53,10 +52,10 @@
   <main id="editor" class="screen editor" hidden>
     <header class="topbar">
       <button class="icon-btn" data-action="home" aria-label="Kembali ke beranda" data-icon="logo"></button>
-      <input id="project-name" class="project-name" aria-label="Nama proyek" maxlength="60">
+      <input id="project-name" class="project-name" aria-label="Nama project" maxlength="60">
       <button id="undo" class="icon-btn" aria-label="Undo" data-icon="undo"></button>
       <button id="redo" class="icon-btn" aria-label="Redo" data-icon="redo"></button>
-      <button id="save" class="icon-btn" aria-label="Simpan proyek" title="Simpan proyek (Ctrl+S)" data-icon="save"></button>
+      <button id="save" class="icon-btn" aria-label="Simpan project" title="Simpan project (Ctrl+S)" data-icon="save"></button>
       <button id="export" class="icon-btn" aria-label="Ekspor gambar" title="Ekspor gambar (Ctrl+E)" data-icon="export"></button>
       <button class="icon-btn" data-action="settings" aria-label="Pengaturan aplikasi" data-icon="settings"></button>
     </header>
@@ -100,8 +99,7 @@
     </aside>
   </main>
 
-  <input id="file-input" type="file" accept="image/*,application/pdf,application/postscript,application/illustrator,application/octet-stream,.svg,.svgz,.ai,.eps,.pdf,.psd,.psb,.tif,.tiff,.heic,.heif,.avif,.ico" multiple hidden>
-  <input id="backup-input" type="file" accept=".json,application/json" hidden>
+  <input id="file-input" type="file" accept=".jpg,.jpeg,.png,.webp,.fdo,image/*,application/pdf,application/postscript,application/illustrator,application/octet-stream,.svg,.svgz,.ai,.eps,.pdf,.psd,.psb,.tif,.tiff,.heic,.heif,.avif,.ico" multiple hidden>
   <div id="drop-hint" class="drop-hint" hidden>Lepaskan gambar di sini</div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <dialog id="dialog"></dialog>

@@ -50,12 +50,14 @@ export async function exportDialog(state, name, settings = {}) {
   const originalWidth = fullWidth && Math.min(fullWidth, safeWidth);
   const clamped = !!fullWidth && fullWidth > safeWidth;
   const format = el('select', { 'data-export': 'format' },
+    el('option', { value: 'fdo' }, 'FDO (project Fodo Touch, bisa diedit lagi)'),
     el('option', { value: 'png' }, 'PNG (tanpa kehilangan kualitas)'),
     el('option', { value: 'jpg' }, 'JPG (ukuran kecil)'),
     el('option', { value: 'webp' }, 'WebP'),
     el('option', { value: 'pdf' }, 'PDF (satu halaman)'),
     el('option', { value: 'svg' }, 'SVG (vektor + gambar)'),
     el('option', { value: 'psd' }, 'PSD (berlapis, untuk Photoshop)'));
+  format.value = 'png'; // pilihan awal tetap PNG
   const qualityValue = el('span', {}, '92%');
   const quality = el('input', {
     type: 'range', min: '10', max: '100', value: '92', 'data-export': 'quality',
@@ -97,9 +99,9 @@ export async function exportDialog(state, name, settings = {}) {
     const f = format.value;
     const flat = f === 'jpg' || f === 'pdf';
     qualityRow.hidden = !['jpg', 'webp', 'pdf'].includes(f);
-    transparentRow.hidden = flat || f === 'psd';
-    backgroundRow.hidden = f === 'psd' || (!flat && transparent.checked);
-    resolutionRow.hidden = sizeRow.hidden = f === 'psd';
+    transparentRow.hidden = flat || f === 'psd' || f === 'fdo';
+    backgroundRow.hidden = f === 'psd' || f === 'fdo' || (!flat && transparent.checked);
+    resolutionRow.hidden = sizeRow.hidden = f === 'psd' || f === 'fdo';
     note.hidden = !NOTES[f];
     note.textContent = NOTES[f] || '';
   };
@@ -126,14 +128,19 @@ export async function exportDialog(state, name, settings = {}) {
   try {
     const flat = f === 'jpg' || f === 'pdf';
     const fill = flat || !transparent.checked ? background.value : null;
-    if (f === 'svg') {
+    if (f === 'fdo') {
+      const { createFdo } = await import('./fdo.js');
+      blob = await createFdo(state, name);
+      const k = Math.min(1, 600 / Math.max(state.width, state.height));
+      previewBlob = await encodeImage(renderDocument(state, Math.max(1, Math.round(state.width * k)), Math.max(1, Math.round(state.height * k)), null), 'png');
+    } else if (f === 'svg') {
       blob = new Blob([buildSvg(state, w, h, fill)], { type: 'image/svg+xml' });
       previewBlob = blob;
     } else if (f === 'psd') {
       const full = renderDocument(state, state.width, state.height, null);
       const composite = full.getContext('2d').getImageData(0, 0, full.width, full.height);
       full.width = full.height = 0;
-      blob = buildPsd(state, composite);
+      blob = await buildPsd(state, composite);
       const k = Math.min(1, 600 / Math.max(state.width, state.height));
       const small = renderDocument(state, Math.max(1, Math.round(state.width * k)), Math.max(1, Math.round(state.height * k)), null);
       previewBlob = await encodeImage(small, 'png');
@@ -161,7 +168,7 @@ export async function exportDialog(state, name, settings = {}) {
     cancel: 'Tutup',
     body: [
       el('img', { class: 'export-preview', src: url, alt: 'Pratinjau hasil ekspor' }),
-      el('p', { 'data-export': 'info' }, `${filename} · ${f === 'psd' ? state.width : w} × ${f === 'psd' ? state.height : h} px · ${sizeText(blob.size)}`),
+      el('p', { 'data-export': 'info' }, `${filename} · ${f === 'psd' || f === 'fdo' ? state.width : w} × ${f === 'psd' || f === 'fdo' ? state.height : h} px · ${sizeText(blob.size)}`),
       usage && (usage.hiLayers || usage.workLayers) ? el('p', { class: 'hint', 'data-export': 'source' },
         usage.hiLayers ? `${usage.hiLayers} layer foto memakai file asli beresolusi penuh.` : 'Semua layer foto memakai gambar kerja (tidak ada yang perlu file asli pada ukuran ini).',
         usage.hiLayers && usage.workLayers ? ` ${usage.workLayers} layer lain memakai gambar kerja.` : '') : null,

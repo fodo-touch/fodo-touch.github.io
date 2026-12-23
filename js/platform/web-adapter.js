@@ -1,6 +1,6 @@
 /**
  * Adapter penyimpanan untuk BROWSER.
- *  - Proyek internal  : IndexedDB (storage.js), tidak lewat adapter ini.
+ *  - Project internal  : IndexedDB (storage.js), tidak lewat adapter ini.
  *  - Lokasi ekspor    : File System Access API (showDirectoryPicker) bila ada (Chrome/Edge desktop).
  *    Handle folder disimpan di IndexedDB sehingga pilihan diingat; izin diminta ulang bila browser mencabutnya.
  *  - Tanpa API itu (Firefox, Safari, Chrome Android): tidak ada folder kustom; ekspor memakai unduhan

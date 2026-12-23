@@ -7,7 +7,8 @@ import { installColorPicker } from './colorpicker.js';
 import { loadSavedFonts } from './fonts.js';
 import { loadSettings, saveSettings, listDrafts, deleteDraft, resetStorage } from './storage.js';
 import { createDraft } from './draft.js';
-import { createBackup, readBackup } from './backup.js';
+import { createFdo, readFdo } from './fdo.js';
+import { APP_VERSION } from './version.js';
 import { unpackState } from './serialize.js';
 import { deliverFile } from './download.js';
 import { createProjects } from './projects.js';
@@ -40,7 +41,6 @@ const editor = createEditor({
   onStatus: () => paintStatus(),
   onSave: () => projects.save(),
   onExport: () => exportDialog(editor.store.state, editor.store.name, settings),
-  onBackup: () => saveBackup(),
 });
 const draft = createDraft(editor.store);
 projects = createProjects({
@@ -89,7 +89,7 @@ async function paintDrafts() {
     }, 'Buang'))));
 }
 
-/** Membuka dokumen hasil pemulihan draf atau cadangan: dianggap proyek baru yang belum disimpan. */
+/** Membuka dokumen hasil pemulihan draf atau cadangan: dianggap project baru yang belum disimpan. */
 function openUnsaved(name, state, draftId) {
   editor.openProject(name, state);
   projects.detach();
@@ -111,34 +111,21 @@ async function restoreDraft(record) {
   catch { toast('Draf tidak bisa dipulihkan'); }
 }
 
-/* ---------- File cadangan ---------- */
-async function saveBackup() {
-  const name = editor.store.name.replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() || 'proyek';
+/* ---------- Project .fdo ---------- */
+async function openFdo(file) {
+  if (!(await confirmReplace())) return;
   try {
-    toast('Menyiapkan cadangan…');
-    const blob = await createBackup(editor.store.state, editor.store.name);
-    const ok = await openDialog({
-      title: 'File cadangan siap', confirm: 'Unduh', cancel: 'Tutup',
-      body: el('p', {}, `${name}.fodo.json · ${(blob.size / 1048576).toFixed(1)} MB`),
-    });
-    if (ok) await deliverFile(blob, `${name}.fodo.json`);
-  } catch { toast('Gagal membuat cadangan'); }
-}
-
-async function openBackup(file) {
-  if (!file || !(await confirmReplace())) return;
-  try {
-    const { name, state } = await readBackup(file);
+    const { name, state } = await readFdo(file);
     openUnsaved(name, state);
-  } catch { toast('File cadangan tidak valid atau rusak'); }
+  } catch (error) { toast(error.message || 'File project tidak valid atau rusak'); }
 }
 
-/* ---------- Proyek Terakhir ---------- */
+/* ---------- Project Terakhir ---------- */
 let recentRun = 0;
 async function paintRecent(attempt = 0) {
   const run = ++recentRun;
   const note = $('#recent-note');
-  if (!attempt) { note.hidden = false; note.classList.remove('plain'); note.textContent = 'Memuat proyek…'; }
+  if (!attempt) { note.hidden = false; note.classList.remove('plain'); note.textContent = 'Memuat project…'; }
   let list;
   try { list = await projects.list(); }
   catch {
@@ -150,21 +137,21 @@ async function paintRecent(attempt = 0) {
     }
     note.hidden = false;
     note.classList.remove('plain');
-    note.replaceChildren('Proyek tersimpan belum bisa dimuat (penyimpanan browser tidak menjawab, atau mode privat). ',
+    note.replaceChildren('Project tersimpan belum bisa dimuat (penyimpanan browser tidak menjawab, atau mode privat). ',
       el('button', { type: 'button', class: 'btn small', 'data-action-retry': '', onclick: () => paintRecent() }, 'Coba lagi'));
     return;
   }
   if (run !== recentRun) return;
   note.hidden = false;
   note.textContent = list.length
-    ? 'Proyek disimpan di perangkat ini, lengkap dengan layer yang masih bisa diedit. Menghapus data browser juga menghapus proyek.'
-    : 'Belum ada proyek tersimpan. Proyek disimpan otomatis setelah diedit, atau tekan tombol Simpan di editor.';
+    ? 'Project disimpan di perangkat ini, lengkap dengan layer yang masih bisa diedit. Menghapus data browser juga menghapus project.'
+    : 'Belum ada project tersimpan. Project disimpan otomatis setelah diedit, atau tekan tombol Simpan di editor.';
   note.classList.toggle('plain', !!list.length);
   $('#recent').replaceChildren(...list.map(projectCard));
 }
 
 function projectCard(meta) {
-  const remove = el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Hapus proyek ${meta.name}`, onclick: () => removeProject(meta) });
+  const remove = el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Hapus project ${meta.name}`, onclick: () => removeProject(meta) });
   remove.innerHTML = icon('trash');
   const date = new Date(meta.updatedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
   return el('div', { class: 'project' },
@@ -181,10 +168,10 @@ async function openProject(meta) {
 }
 
 async function removeProject(meta) {
-  const ok = await openDialog({ title: 'Hapus proyek?', body: el('p', {}, `“${meta.name}” akan dihapus permanen dari perangkat ini.`), confirm: 'Hapus' });
+  const ok = await openDialog({ title: 'Hapus project?', body: el('p', {}, `“${meta.name}” akan dihapus permanen dari perangkat ini.`), confirm: 'Hapus' });
   if (!ok) return;
   try { await projects.remove(meta.id); }
-  catch { toast('Gagal menghapus proyek'); }
+  catch { toast('Gagal menghapus project'); }
 }
 
 /* History API bisa ditolak di dalam iframe; navigasi tetap jalan tanpanya. */
@@ -212,7 +199,7 @@ window.addEventListener('beforeunload', (e) => {
   if (hasDocument && editor.store.dirty) e.preventDefault();
 });
 
-/* ---------- Proyek ---------- */
+/* ---------- Project ---------- */
 /** true bila boleh mengganti dokumen yang sedang terbuka. */
 async function confirmReplace() {
   if (!hasDocument || !editor.store.dirty) return true;
@@ -228,6 +215,8 @@ async function confirmReplace() {
 
 async function handleFiles(files, mode) {
   if (!files.length) return;
+  const project = files.find((x) => /\.fdo$/i.test(x.name));
+  if (project) { await openFdo(project); return; }
   if (mode === 'add' && hasDocument) { await editor.addImages(files); return; }
   if (!(await confirmReplace())) return;
   // layar editor ditampilkan setelah dekode berhasil
@@ -249,7 +238,7 @@ async function newProjectDialog(selected = 0) {
   const size = (name) => el('input', { name, type: 'number', min: '1', max: String(MAX_DOC), required: true, inputmode: 'numeric' });
   const width = size('width');
   const height = size('height');
-  const name = el('input', { type: 'text', name: 'name', maxlength: '60', value: 'Proyek baru' });
+  const name = el('input', { type: 'text', name: 'name', maxlength: '60', value: 'Project baru' });
   const background = el('select', { name: 'background' },
     el('option', { value: '#ffffff' }, 'Putih'), el('option', { value: '#000000' }, 'Hitam'), el('option', { value: '' }, 'Transparan'));
   const sync = () => {
@@ -262,7 +251,7 @@ async function newProjectDialog(selected = 0) {
   [width, height].forEach((i) => i.addEventListener('input', () => { preset.value = 'custom'; }));
 
   const ok = await openDialog({
-    title: 'Proyek baru',
+    title: 'Project baru',
     confirm: 'Buat',
     body: [field('Nama', name), field('Preset', preset),
       el('div', { class: 'row' }, field('Lebar (px)', width), field('Tinggi (px)', height)),
@@ -270,7 +259,7 @@ async function newProjectDialog(selected = 0) {
   });
   if (!ok) return;
   const dim = (input) => clamp(Math.round(Number(input.value)) || 1, 1, MAX_DOC);
-  createProject(name.value.trim() || 'Proyek baru', dim(width), dim(height), background.value);
+  createProject(name.value.trim() || 'Project baru', dim(width), dim(height), background.value);
 }
 
 async function storageDialog() {
@@ -306,8 +295,8 @@ async function settingsDialog() {
     title: 'Pengaturan',
     confirm: 'Simpan',
     extra: 'Penyimpanan…',
-    body: [field('Mode Performa', mode), modeHint, field('Batas sisi gambar kerja saat impor', max),
-      row('Tanya saat impor gambar besar', ask), row('Simpan otomatis ke proyek', auto),
+    body: [el('p', {}, `Fodo Touch ${APP_VERSION}`), field('Mode Performa', mode), modeHint, field('Batas sisi gambar kerja saat impor', max),
+      row('Tanya saat impor gambar besar', ask), row('Simpan otomatis ke project', auto),
       row('Tampilkan grid', grid), row('Tempel otomatis ke tengah/tepi kanvas', snap), row('Latar kotak-kotak transparansi', checker),
       exportLocationControl(),
       el('div', { class: 'credit-mini' }, el('p', { class: 'note' }, 'Fodo Touch oleh Fadlan Shabila'),
@@ -343,10 +332,7 @@ const actions = {
   settings: settingsDialog,
   storage: storageDialog,
   home: showHome,
-  'open-backup': () => { backupInput.value = ''; backupInput.click(); },
 };
-const backupInput = $('#backup-input');
-backupInput.addEventListener('change', () => openBackup(backupInput.files[0]));
 $$('[data-action]').forEach((b) => b.addEventListener('click', () => actions[b.dataset.action]()));
 $('#resume').addEventListener('click', showEditor);
 fileInput.addEventListener('change', () => handleFiles([...fileInput.files], fileMode));

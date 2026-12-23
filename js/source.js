@@ -2,7 +2,7 @@
  * Dua representasi gambar per layer (Phase 13), tetap terhubung ke layer yang sama:
  *  - Working image : layer.bitmap  — dipakai canvas, tool, dan Undo (ringan).
  *  - Original image: layer.original = { blob, width, height, base }
- *      blob   = file asli (Blob, bukan piksel di RAM), dipakai ekspor beresolusi tinggi dan disimpan di proyek
+ *      blob   = file asli (Blob, bukan piksel di RAM), dipakai ekspor beresolusi tinggi dan disimpan di project
  *      base   = bitmap kerja yang diturunkan dari blob itu.
  * Keduanya hanya dianggap cocok selama layer.bitmap === original.base. Operasi yang mengganti bitmap
  * (bg remove, perspective, rasterize, gabung, dll.) otomatis memutus tautan, sehingga ekspor tidak pernah

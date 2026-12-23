@@ -5,6 +5,7 @@
  */
 import { drawLayers } from './render.js';
 import { newCanvas } from './paint.js';
+import { hasSmart, buildSmartPsd } from './smart.js';
 
 const BLEND = {
   'source-over': 'norm', multiply: 'mul ', screen: 'scrn', overlay: 'over', darken: 'dark', lighten: 'lite',
@@ -122,6 +123,7 @@ function collect(state, layers, records, budget) {
 /** composite: ImageData seukuran dokumen. Mengembalikan Blob image/vnd.adobe.photoshop. */
 export function buildPsd(state, composite) {
   const { width: W, height: H } = state;
+  if (hasSmart(state)) return buildSmartPsd(state, composite, rasterLayer);
   if (W > 30000 || H > 30000) throw new Error('PSD maksimal 30000 piksel per sisi');
   const records = [];
   collect(state, state.layers, records, { used: W * H * 4 });

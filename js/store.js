@@ -33,7 +33,7 @@ export class Store extends Emitter {
     this.saved = { layers: state.layers, width: state.width, height: state.height, name };
   }
   markUnsaved() { this.saved = null; }
-  /** Mengganti nama tanpa mengubah status "belum tersimpan" (mis. nama diganti dari manajer proyek). */
+  /** Mengganti nama tanpa mengubah status "belum tersimpan" (mis. nama diganti dari manajer project). */
   rename(name, { persisted = false } = {}) {
     this.name = name;
     if (persisted && this.saved) this.saved = { ...this.saved, name };

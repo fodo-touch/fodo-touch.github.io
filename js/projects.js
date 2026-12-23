@@ -1,4 +1,4 @@
-/** Menghubungkan editor dengan penyimpanan proyek: simpan manual, simpan otomatis, buka, ganti nama, hapus. */
+/** Menghubungkan editor dengan penyimpanan project: simpan manual, simpan otomatis, buka, ganti nama, hapus. */
 import { putProject, getProject, deleteProject, listProjects, getMeta, putMeta } from './storage.js';
 import { packState, unpackState, packedBytes } from './serialize.js';
 import { renderDocument } from './export.js';
@@ -7,17 +7,17 @@ import { uid } from './utils.js';
 
 const THUMB = 240;
 const AUTOSAVE_DELAY = 2000;
-/** Versi format rekaman proyek. Rekaman Phase 12 tidak punya field ini dan tetap bisa dibuka. */
+/** Versi format rekaman project. Rekaman Phase 12 tidak punya field ini dan tetap bisa dibuka. */
 export const SCHEMA = 13;
 
 export function createProjects({ editor, settings = {}, onChange, onSaved }) {
   const { store } = editor;
-  let id = null; // proyek tersimpan yang sedang dibuka
+  let id = null; // project tersimpan yang sedang dibuka
   let session = 0; // naik setiap dokumen diganti
   let saving = null;
   let persisted = false;
   let autoTimer = 0;
-  let paused = false; // proyek yang sedang dibuka baru dihapus: jangan "dihidupkan lagi" oleh autosave
+  let paused = false; // project yang sedang dibuka baru dihapus: jangan "dihidupkan lagi" oleh autosave
   let warnedFull = false;
   const autoOn = () => settings.autosave !== false;
 
@@ -52,10 +52,10 @@ export function createProjects({ editor, settings = {}, onChange, onSaved }) {
     // meminta browser tidak menghapus data saat ruang menipis
     if (!persisted) { persisted = true; navigator.storage?.persist?.().catch(() => {}); }
     saving = write()
-      .then(() => { warnedFull = false; if (!silent) toast('Proyek disimpan'); return true; })
+      .then(() => { warnedFull = false; if (!silent) toast('Project disimpan'); return true; })
       .catch((error) => {
         const full = error?.name === 'QuotaExceededError';
-        if (!silent || !full || !warnedFull) toast(full ? 'Penyimpanan browser penuh. Hapus proyek lama.' : 'Gagal menyimpan proyek');
+        if (!silent || !full || !warnedFull) toast(full ? 'Penyimpanan browser penuh. Hapus project lama.' : 'Gagal menyimpan project');
         if (full) warnedFull = true;
         return false;
       })
@@ -110,24 +110,24 @@ export function createProjects({ editor, settings = {}, onChange, onSaved }) {
         onChange();
         return true;
       } catch {
-        toast('Proyek tidak bisa dibuka');
+        toast('Project tidak bisa dibuka');
         return false;
       }
     },
 
-    /** Mengganti nama proyek tersimpan. Bila proyek itu sedang dibuka, judul di editor ikut berganti. */
+    /** Mengganti nama project tersimpan. Bila project itu sedang dibuka, judul di editor ikut berganti. */
     async rename(projectId, name) {
       const clean = String(name).trim().slice(0, 60);
       if (!clean) throw new Error('Nama tidak boleh kosong');
       const meta = await getMeta(projectId);
-      if (!meta) throw new Error('Proyek tidak ditemukan');
+      if (!meta) throw new Error('Project tidak ditemukan');
       await putMeta({ ...meta, name: clean });
       if (projectId === id) store.rename(clean, { persisted: true });
       onChange();
       return clean;
     },
 
-    /** Ukuran proyek (byte). Proyek Phase 12 belum menyimpannya: dihitung dari datanya sekali, lalu dicatat. */
+    /** Ukuran project (byte). Project Phase 12 belum menyimpannya: dihitung dari datanya sekali, lalu dicatat. */
     async sizeOf(meta) {
       if (Number.isFinite(meta.bytes)) return meta.bytes;
       const record = await getProject(meta.id);

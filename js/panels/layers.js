@@ -1,3 +1,4 @@
+import { toSmart } from '../smart.js';
 import { $, el } from '../utils.js';
 import { icon } from '../icons.js';
 import { pixels } from '../paint.js';
@@ -122,6 +123,13 @@ export function createLayersPanel({ store, ui, addImages }) {
         addLayer(store.state, createEmptyLayer(store.state, `Layer ${count('layer') + 1}`)))),
       iconButton('image', 'Tambah gambar sebagai layer', addImages),
       iconButton('copy', `Duplikat ${kind}`, () => commit(`Duplikat ${kind}`, duplicateLayer(store.state, layer.id)), { disabled: !layer }),
+      el('button', { class: 'btn small', type: 'button', disabled: layer?.type !== 'image' || isProtected(state, layer.id), onclick: async () => {
+        try {
+          const { smart, ...plain } = layer;
+          const next = smart ? { ...plain, smart: undefined } : await toSmart(layer);
+          commit(smart ? 'Jadikan raster' : 'Konversi Smart Object', updateLayer(store.state, layer.id, next));
+        } catch (error) { alert(error.message); }
+      } }, layer?.smart ? 'Raster' : 'Smart Object'),
       iconButton('up', `Naikkan ${kind}`, () => commit(`Naikkan ${kind}`, reorderLayer(store.state, layer.id, 1)), { disabled: !layer || !canReorder(state, layer.id, 1) }),
       iconButton('down', `Turunkan ${kind}`, () => commit(`Turunkan ${kind}`, reorderLayer(store.state, layer.id, -1)), { disabled: !layer || !canReorder(state, layer.id, -1) }),
       iconButton('rename', `Ganti nama ${kind}`, () => { renaming = layer.id; render(); }, { disabled: !layer }),

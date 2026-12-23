@@ -1,4 +1,4 @@
-/** Antarmuka penyimpanan: manajer proyek dan pengaturan lokasi ekspor (Web & Android memakai komponen yang sama). */
+/** Antarmuka penyimpanan: manajer project dan pengaturan lokasi ekspor (Web & Android memakai komponen yang sama). */
 import { $, el, formatBytes } from './utils.js';
 import { icon } from './icons.js';
 import { openDialog, toast } from './ui.js';
@@ -48,7 +48,7 @@ export function exportLocationControl({ onChange } = {}) {
 }
 
 /**
- * Manajer proyek. Mengembalikan { open: meta } (pengguna memilih membuka proyek), 'new' (proyek baru), atau null.
+ * Manajer project. Mengembalikan { open: meta } (pengguna memilih membuka project), 'new' (project baru), atau null.
  * Hapus dan ganti nama dikonfirmasi di baris itu sendiri (satu dialog tidak bisa menumpuk dialog lain).
  */
 export async function openStorageManager({ projects, settings, saveSettings, currentId }) {
@@ -61,7 +61,7 @@ export async function openStorageManager({ projects, settings, saveSettings, cur
   async function paintSummary() {
     const total = items.reduce((sum, m) => sum + (Number.isFinite(m.bytes) ? m.bytes : 0), 0);
     const est = await storageEstimate();
-    const parts = [`${items.length} proyek · ${formatBytes(total)}`];
+    const parts = [`${items.length} project · ${formatBytes(total)}`];
     if (est.usage != null && est.quota != null) parts.push(`browser: ${formatBytes(est.usage)} dari ${formatBytes(est.quota)}`);
     summary.replaceChildren(parts.join(' · '),
       est.persisted === false ? el('span', { class: 'pm-warn' }, ' Penyimpanan belum permanen: browser bisa menghapusnya saat ruang menipis.') : null);
@@ -84,7 +84,7 @@ export async function openStorageManager({ projects, settings, saveSettings, cur
     };
     function showRename() {
       node.classList.add('editing');
-      const input = el('input', { type: 'text', maxlength: '60', value: meta.name, 'aria-label': 'Nama proyek', 'data-pm-name-input': '' });
+      const input = el('input', { type: 'text', maxlength: '60', value: meta.name, 'aria-label': 'Nama project', 'data-pm-name-input': '' });
       const commit = async () => {
         try {
           meta.name = await projects.rename(meta.id, input.value);
@@ -105,12 +105,12 @@ export async function openStorageManager({ projects, settings, saveSettings, cur
     function showDelete() {
       node.classList.add('editing');
       actions.replaceChildren(
-        el('span', { class: 'pm-confirm' }, meta.id === currentId ? 'Proyek ini sedang dibuka. Hapus permanen dari perangkat?' : 'Hapus permanen dari perangkat ini?'),
+        el('span', { class: 'pm-confirm' }, meta.id === currentId ? 'Project ini sedang dibuka. Hapus permanen dari perangkat?' : 'Hapus permanen dari perangkat ini?'),
         el('button', {
           type: 'button', class: 'btn small danger', 'data-pm-delete-ok': '',
           onclick: async () => {
-            try { await projects.remove(meta.id); items = items.filter((m) => m.id !== meta.id); node.remove(); paintSummary(); toast('Proyek dihapus'); if (!items.length) paintEmpty(); }
-            catch { toast('Gagal menghapus proyek'); showDefault(); }
+            try { await projects.remove(meta.id); items = items.filter((m) => m.id !== meta.id); node.remove(); paintSummary(); toast('Project dihapus'); if (!items.length) paintEmpty(); }
+            catch { toast('Gagal menghapus project'); showDefault(); }
           },
         }, 'Hapus'),
         el('button', { type: 'button', class: 'btn small', onclick: showDefault }, 'Batal'));
@@ -120,21 +120,21 @@ export async function openStorageManager({ projects, settings, saveSettings, cur
     return node;
   }
 
-  const paintEmpty = () => list.replaceChildren(el('p', { class: 'empty-state', 'data-pm-empty': '' }, 'Belum ada proyek tersimpan. Tombol Simpan di editor (atau Simpan otomatis) akan menaruhnya di sini.'));
+  const paintEmpty = () => list.replaceChildren(el('p', { class: 'empty-state', 'data-pm-empty': '' }, 'Belum ada project tersimpan. Tombol Simpan di editor (atau Simpan otomatis) akan menaruhnya di sini.'));
 
   async function load() {
     try { items = await projects.list(); }
     catch { list.replaceChildren(el('p', { class: 'empty-state' }, 'Penyimpanan browser tidak menjawab (atau mode privat).')); summary.textContent = ''; return; }
     if (!items.length) paintEmpty(); else list.replaceChildren(...items.map(row));
     await paintSummary();
-    // proyek Phase 12 belum mencatat ukuran: hitung satu per satu di latar
+    // project Phase 12 belum mencatat ukuran: hitung satu per satu di latar
     for (const meta of items) {
       if (Number.isFinite(meta.bytes)) continue;
       try {
         meta.bytes = await projects.sizeOf(meta);
         const target = list.querySelector(`[data-pm-id="${meta.id}"] [data-pm-size]`);
         if (target) target.textContent = formatBytes(meta.bytes);
-      } catch { /* abaikan satu proyek rusak */ }
+      } catch { /* abaikan satu project rusak */ }
     }
     paintSummary();
   }
@@ -150,14 +150,14 @@ export async function openStorageManager({ projects, settings, saveSettings, cur
   dialog.classList.add('wide');
   load();
   const answer = await openDialog({
-    title: 'Penyimpanan & proyek',
-    confirm: 'Tutup', cancel: null, extra: 'Proyek baru',
+    title: 'Penyimpanan & project',
+    confirm: 'Tutup', cancel: null, extra: 'Project baru',
     body: [
       summary,
-      el('label', { class: 'field check' }, 'Simpan otomatis ke proyek', autosave),
+      el('label', { class: 'field check' }, 'Simpan otomatis ke project', autosave),
       list,
       exportLocationControl(),
-      el('p', { class: 'note' }, 'Proyek disimpan di perangkat ini (IndexedDB) lengkap dengan layer yang masih bisa diedit, dan tidak memakai cloud. Menghapus data situs di browser juga menghapus proyek; gunakan "Simpan file cadangan" di tab Properti untuk salinan luar.'),
+      el('p', { class: 'note' }, 'Project disimpan di perangkat ini (IndexedDB) lengkap dengan layer yang masih bisa diedit, dan tidak memakai cloud. Menghapus data situs di browser juga menghapus project; gunakan "Simpan file cadangan" di tab Properti untuk salinan luar.'),
     ],
   });
   dialog.classList.remove('wide');

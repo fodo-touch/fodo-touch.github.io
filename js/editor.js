@@ -26,7 +26,7 @@ import { saveSettings } from './storage.js';
 import { fontEvents } from './fonts.js';
 import { createColorBar } from './colorbar.js';
 
-export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, onBackup }) {
+export function createEditor({ settings, pickFiles, onStatus, onSave, onExport }) {
   const store = new Store();
   const view = new CanvasView($('#view'), store);
   view.settings = settings;
@@ -39,7 +39,7 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
 
   const panels = [
     createLayersPanel({ store, ui, addImages: pickFiles }),
-    createPropertiesPanel({ store, startPerspective: (id) => startPerspective(id), backup: () => onBackup() }),
+    createPropertiesPanel({ store, startPerspective: (id) => startPerspective(id) }),
     createAdjustPanel({ store, view }),
     createHistoryPanel({ store }),
   ];
@@ -145,7 +145,7 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
     nameInput.value = store.name;
     onStatus();
   });
-  // nama diganti dari tempat lain (mis. manajer proyek)
+  // nama diganti dari tempat lain (mis. manajer project)
   store.on('meta', () => { nameInput.value = store.name; onStatus(); });
 
   $('#save').addEventListener('click', onSave);
@@ -257,12 +257,12 @@ export function createEditor({ settings, pickFiles, onStatus, onSave, onExport, 
     store,
     view,
     applySettings,
-    openProject(name, state) { open(name, state, 'Buka proyek'); },
+    openProject(name, state) { open(name, state, 'Buka project'); },
     newDocument(name, width, height, background) {
       let state = createDocument(width, height);
       if (background) state = addLayer(state, createFillLayer(state, background));
       state = addLayer(state, createEmptyLayer(state, 'Layer 1'));
-      open(name, state, 'Proyek baru');
+      open(name, state, 'Project baru');
     },
     /** Dokumen baru seukuran gambar pertama; gambar lain jadi layer di atasnya. */
     async openImages(files) {

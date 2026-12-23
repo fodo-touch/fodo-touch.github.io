@@ -3,7 +3,7 @@
  * Membutuhkan plugin native "FodoStorage" (lihat ../../android-native/README.md) karena Capacitor Filesystem
  * sendiri tidak mengekspos Storage Access Framework (SAF) maupun MediaStore.
  *
- *  - Proyek internal : tetap IndexedDB di WebView (storage.js), ditambah penyimpanan persisten (persist()).
+ *  - Project internal : tetap IndexedDB di WebView (storage.js), ditambah penyimpanan persisten (persist()).
  *  - Lokasi awal     : Download/Fodo Touch lewat MediaStore (Android 10+, tanpa izin penyimpanan).
  *  - Folder pilihan  : ACTION_OPEN_DOCUMENT_TREE + takePersistableUriPermission (tidak meminta MANAGE_EXTERNAL_STORAGE).
  *  - Pengiriman data : blob ditulis bertahap ke cache lewat @capacitor/filesystem, lalu plugin menyalinnya

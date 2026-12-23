@@ -1,11 +1,11 @@
 /**
  * Penyimpanan di browser:
  *  - preferensi : localStorage
- *  - proyek     : IndexedDB, dua store agar daftar proyek tidak memuat gambar:
+ *  - project     : IndexedDB, dua store agar daftar project tidak memuat gambar:
  *      'projects' (ringkasan + thumbnail) dan 'data' (layer + blob gambar)
  */
 const KEY = 'fodo-touch:settings';
-/* Phase 13: autosave ke proyek, Mode Performa, dan dialog impor gambar besar.
+/* Phase 13: autosave ke project, Mode Performa, dan dialog impor gambar besar.
    maxImageSide 'auto' = ikut Mode Performa; angka (2048/4096) = batas manual dari Phase 12. */
 const DEFAULTS = {
   maxImageSide: 'auto', grid: false, snap: true, checkerboard: true,
@@ -51,7 +51,7 @@ function openOnce() {
 }
 
 let promise;
-/** Membuka koneksi dengan beberapa percobaan: kegagalan sesaat tidak lagi membuat daftar proyek "hilang". */
+/** Membuka koneksi dengan beberapa percobaan: kegagalan sesaat tidak lagi membuat daftar project "hilang". */
 function db() {
   if (!database) {
     promise = (async () => {
@@ -113,7 +113,7 @@ export const deleteProject = (id) => transaction(['projects', 'data'], 'readwrit
   d.delete(id);
 });
 
-/* Draf otomatis disimpan di store 'data' dengan awalan "draft:" (tidak muncul di daftar proyek). */
+/* Draf otomatis disimpan di store 'data' dengan awalan "draft:" (tidak muncul di daftar project). */
 const draftRange = () => IDBKeyRange.bound('draft:', 'draft:￿');
 
 export const listDrafts = async () =>
@@ -127,13 +127,13 @@ export async function putDraft(record, keep) {
 
 export const deleteDraft = (id) => transaction(['data'], 'readwrite', (d) => d.delete(id));
 
-/* Font pengguna: disimpan di store 'data' dengan awalan "font:" (tidak muncul di daftar proyek). */
+/* Font pengguna: disimpan di store 'data' dengan awalan "font:" (tidak muncul di daftar project). */
 const fontRange = () => IDBKeyRange.bound('font:', 'font:\uffff');
 export const listFonts = () => transaction(['data'], 'readonly', (d) => d.getAll(fontRange()));
 export const putFont = (record) => transaction(['data'], 'readwrite', (d) => d.put(record));
 export const deleteFont = (id) => transaction(['data'], 'readwrite', (d) => d.delete(id));
 
-/* Preferensi biner (mis. handle folder ekspor) di store 'data' dengan awalan "pref:" (tidak muncul di daftar proyek). */
+/* Preferensi biner (mis. handle folder ekspor) di store 'data' dengan awalan "pref:" (tidak muncul di daftar project). */
 export const getPref = async (key) => (await transaction(['data'], 'readonly', (d) => d.get(`pref:${key}`)))?.value;
 export const putPref = (key, value) => transaction(['data'], 'readwrite', (d) => d.put({ id: `pref:${key}`, value, updatedAt: Date.now() }));
 export const deletePref = (key) => transaction(['data'], 'readwrite', (d) => d.delete(`pref:${key}`));
