@@ -14,6 +14,7 @@ import { deliverFile } from './download.js';
 import { createProjects } from './projects.js';
 import { exportDialog } from './export.js';
 import { icon } from './icons.js';
+import { initAppearance, applyAppearance, openAppearance } from './appearance.js';
 import { openStorageManager, exportLocationControl } from './storage-ui.js';
 import { MODES, deviceProfile, effectiveMode, workingSide } from './perf.js';
 
@@ -29,6 +30,7 @@ const MAX_DOC = 4096;
 
 hydrateIcons();
 const settings = loadSettings();
+initAppearance(settings);
 const fileInput = $('#file-input');
 let fileMode = 'open';
 let hasDocument = false;
@@ -295,7 +297,8 @@ async function settingsDialog() {
     title: 'Pengaturan',
     confirm: 'Simpan',
     extra: 'Penyimpanan…',
-    body: [el('p', {}, `Fodo Touch ${APP_VERSION}`), field('Mode Performa', mode), modeHint, field('Batas sisi gambar kerja saat impor', max),
+    body: [el('p', {}, `Fodo Touch ${APP_VERSION}`), el('button', { type: 'button', class: 'btn field', 'data-setting': 'appearance', onclick: openAppearance }, 'Tampilan…'),
+      field('Mode Performa', mode), modeHint, field('Batas sisi gambar kerja saat impor', max),
       row('Tanya saat impor gambar besar', ask), row('Simpan otomatis ke project', auto),
       row('Tampilkan grid', grid), row('Tempel otomatis ke tengah/tepi kanvas', snap), row('Latar kotak-kotak transparansi', checker),
       exportLocationControl(),
@@ -312,6 +315,7 @@ async function settingsDialog() {
   });
   saveSettings(settings);
   editor.applySettings();
+  applyAppearance();
   projects.applySettings();
   toast('Pengaturan disimpan');
   if (answer === 'extra') storageDialog();
